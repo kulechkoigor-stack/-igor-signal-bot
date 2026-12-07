@@ -1,4 +1,5 @@
 from typing import Any, Callable, Dict, List, Optional
+import numpy as np
 import pandas as pd
 import requests
 
@@ -19,16 +20,22 @@ class OkxSwapClient:
         data = resp.json().get("data", [])
 
         usdt_swaps = [
-            row for row in data
+            row
+            for row in data
             if str(row.get("instId", "")).endswith("-USDT-SWAP")
         ]
         usdt_swaps.sort(
             key=lambda row: float(row.get("volCcy24h") or 0.0),
             reverse=True,
         )
-        return [row["instId"] for row in usdt_swaps[:limit]]
+        return [str(row["instId"]) for row in usdt_swaps[:limit]]
 
-    def get_klines(self, symbol: str, timeframe: str = "15m", limit: int = 200) -> pd.DataFrame:
+    def get_klines(
+        self,
+        symbol: str,
+        timeframe: str = "15m",
+        limit: int = 200,
+    ) -> pd.DataFrame:
         bar_map = {
             "1m": "1m",
             "3m": "3m",
@@ -57,8 +64,15 @@ class OkxSwapClient:
         df = pd.DataFrame(
             rows,
             columns=[
-                "ts", "open", "high", "low", "close",
-                "vol", "volCcy", "volCcyQuote", "confirm",
+                "ts",
+                "open",
+                "high",
+                "low",
+                "close",
+                "vol",
+                "volCcy",
+                "volCcyQuote",
+                "confirm",
             ],
         )
         for col in ["open", "high", "low", "close", "volCcyQuote"]:
@@ -66,6 +80,94 @@ class OkxSwapClient:
         df["volume"] = df["volCcyQuote"]
         df = df.dropna(subset=["open", "high", "low", "close"]).reset_index(drop=True)
         return df[["ts", "open", "high", "low", "close", "volume"]]
+
+
+def _evaluate_symbol(symbol: str, df: pd.DataFrame, timeframe: str) -> Optional[Dict[str, Any]]:
+    closes = df["close"].to_numpy(dtype=float)
+    highs = df["high"].to_numpy(dtype=float)
+    lows = df["low"].to_numpy(dtype=float)
+    vols = df["volume"].to_numpy(dtype=float)
+
+    if len(closes) < 30:
+        return None
+
+    last_close = closes[-1]
+    prev_close = closes[-4]
+    if prev_close <= 0 or last_close <= 0:
+        return None
+
+    momentum_pct = round(((last_close - prev_close) / prev_close) * 100.0, 2)
+    avg_vol = float(np.mean(vols[-21:-1])) if np.mean(vols[-21:-1]) > 0 else 1.0
+    volume_ratio = round(float(vols[-1]) / avg_vol, 2)
+
+    tr = np.maximum(
+        highs[1:] - lows[1:],
+        np.maximum(np.abs(highs[1:] - closes[:-1]), np.abs(lows[1:] - closes[:-1])),
+    )
+    atr_val = float(np.mean(tr[-14:])) if len(tr) >= 14 else float(np.mean(tr))
+    atr_pct = round((atr_val / last_close) * 100.0, 2)
+
+    min_momentum = float(getattr(config, "MIN_MOMENTUM_PCT", 1.2))
+    min_vol_ratio = float(getattr(config, "MIN_VOLUME_RATIO", 1.5))
+    min_score = float(getattr(config, "MIN_SCORE", 75.0))
+
+    if abs(momentum_pct) < min_momentum or volume_ratio < min_vol_ratio:
+        return None
+
+    side = "LONG" if momentum_pct > 0 else "SHORT"
+    signal_type = "PUMP" if side == "LONG" else "DUMP"
+
+    smc_tags: List[str] = []
+    if side == "LONG" and lows[-2] < np.min(lows[-10:-2]) and last_close > np.min(lows[-10:-2]):
+        smc_tags.append("SWEEP")
+    if side == "SHORT" and highs[-2] > np.max(highs[-10:-2]) and last_close < np.max(highs[-10:-2]):
+        smc_tags.append("SWEEP")
+    if len(highs) >= 3 and lows[-1] > highs[-3] and side == "LONG":
+        smc_tags.append("FVG")
+    if len(lows) >= 3 and highs[-1] < lows[-3] and side == "SHORT":
+        smc_tags.append("FVG")
+
+    smc_boosted = len(smc_tags) > 0
+    score = round(
+        min(99.0, 60.0 + abs(momentum_pct) * 5.0 + volume_ratio * 4.0 + (10.0 if smc_boosted else 0.0)),
+        1,
+    )
+    if score < min_score:
+        return None
+
+    risk_dist = max(atr_val, last_close * 0.005)
+    if side == "LONG":
+        entry = last_close
+        stop_loss = entry - risk_dist
+        tp1 = entry + risk_dist * 1.5
+        tp2 = entry + risk_dist * 2.5
+        tp3 = entry + risk_dist * 4.0
+    else:
+        entry = last_close
+        stop_loss = entry + risk_dist
+        tp1 = entry - risk_dist * 1.5
+        tp2 = entry - risk_dist * 2.5
+        tp3 = entry - risk_dist * 4.0
+
+    prec = 6 if last_close < 1 else (4 if last_close < 100 else 2)
+    return {
+        "signal_type": signal_type,
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "side": side,
+        "score": score,
+        "rr": 1.5,
+        "entry": round(entry, prec),
+        "stop_loss": round(stop_loss, prec),
+        "tp1": round(tp1, prec),
+        "tp2": round(tp2, prec),
+        "tp3": round(tp3, prec),
+        "momentum_pct": momentum_pct,
+        "volume_ratio": volume_ratio,
+        "atr_pct": atr_pct,
+        "smc_tags": smc_tags,
+        "smc_boosted": smc_boosted,
+    }
 
 
 def run_scan(
@@ -79,20 +181,42 @@ def run_scan(
 
     print(f"=== Початок сканування ({timeframe}) | Пар: {len(symbols)} ===", flush=True)
     scanned = 0
+    signals_count = 0
+    boosted_count = 0
     errors = 0
 
     for symbol in symbols:
         try:
             df = client.get_klines(symbol=symbol, timeframe=timeframe, limit=120)
-            if df.empty or len(df) < 20:
+            if df.empty or len(df) < 30:
                 continue
             scanned += 1
+            sig = _evaluate_symbol(symbol, df, timeframe)
+            if sig:
+                signals_count += 1
+                if sig.get("smc_boosted"):
+                    boosted_count += 1
+                tags_str = ",".join(sig.get("smc_tags") or [])
+                print(
+                    f"[SIGNAL] {sig['symbol']} | {sig['signal_type']} | "
+                    f"SCORE={sig['score']} | RR={sig['rr']} | smc={tags_str} | "
+                    f"smc_boosted={sig['smc_boosted']}",
+                    flush=True,
+                )
+                if on_signal:
+                    on_signal(sig)
         except Exception as exc:
             errors += 1
             print(f"[ERR] {symbol}: {exc}", flush=True)
 
     print(
-        f"=== ПІДСУМОК СКАНУВАННЯ === Пар: {scanned} | Сигналів: 0 | Помилок: {errors}",
+        f"=== ПІДСУМОК СКАНУВАННЯ === Пар: {scanned} | Сигналів: {signals_count} | "
+        f"smc_boosted: {boosted_count} | Помилок: {errors}",
         flush=True,
     )
-    return {"scanned": scanned, "signals": 0, "errors": errors}
+    return {
+        "scanned": scanned,
+        "signals": signals_count,
+        "smc_boosted": boosted_count,
+        "errors": errors,
+    }
