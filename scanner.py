@@ -1,6 +1,8 @@
-from typing import List
+from typing import Any, Callable, Dict, List, Optional
 import pandas as pd
 import requests
+
+import config
 
 
 class OkxSwapClient:
@@ -64,3 +66,33 @@ class OkxSwapClient:
         df["volume"] = df["volCcyQuote"]
         df = df.dropna(subset=["open", "high", "low", "close"]).reset_index(drop=True)
         return df[["ts", "open", "high", "low", "close", "volume"]]
+
+
+def run_scan(
+    client: Any = None,
+    on_signal: Optional[Callable[[Dict[str, Any]], None]] = None,
+) -> Dict[str, Any]:
+    client = client or OkxSwapClient()
+    timeframe = getattr(config, "TIMEFRAME", "15m")
+    limit = int(getattr(config, "TOP_PAIRS_LIMIT", 150))
+    symbols = client.get_top_symbols(limit=limit)
+
+    print(f"=== Початок сканування ({timeframe}) | Пар: {len(symbols)} ===", flush=True)
+    scanned = 0
+    errors = 0
+
+    for symbol in symbols:
+        try:
+            df = client.get_klines(symbol=symbol, timeframe=timeframe, limit=120)
+            if df.empty or len(df) < 20:
+                continue
+            scanned += 1
+        except Exception as exc:
+            errors += 1
+            print(f"[ERR] {symbol}: {exc}", flush=True)
+
+    print(
+        f"=== ПІДСУМОК СКАНУВАННЯ === Пар: {scanned} | Сигналів: 0 | Помилок: {errors}",
+        flush=True,
+    )
+    return {"scanned": scanned, "signals": 0, "errors": errors}
