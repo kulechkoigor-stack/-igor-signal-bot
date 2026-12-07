@@ -15,22 +15,53 @@ from scanner import run_scan
 
 
 class MarketDataClient:
-    """Клієнт ринкових даних: працює через REST API (якщо задано URL) або в mock-режимі."""
+    """Клієнт ринкових даних: підтримує публічний API OKX (USDT-SWAP), REST API або mock-режим."""
 
-    def __init__(self, base_url: str = "", api_key: str = "", use_mock: bool = False):
+    OKX_BASE_URL = "https://www.okx.com"
+    OKX_BAR_MAP = {
+        "1m": "1m",
+        "3m": "3m",
+        "5m": "5m",
+        "15m": "15m",
+        "30m": "30m",
+        "1h": "1H",
+        "2h": "2H",
+        "4h": "4H",
+        "6h": "6H",
+        "12h": "12H",
+        "1d": "1D",
+    }
+
+    def __init__(
+        self,
+        source: str = "okx",
+        base_url: str = "",
+        api_key: str = "",
+        use_mock: bool = False,
+    ):
+        self.source = (source or "okx").strip().lower()
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
-        self.use_mock = use_mock or not bool(self.base_url)
+        if use_mock or self.source == "mock":
+            self.use_mock = True
+        elif self.source == "okx":
+            self.use_mock = False
+        else:
+            self.use_mock = not bool(self.base_url)
 
-    def _get_json(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
-        query = f"?{urlencode(params)}" if params else ""
-        url = f"{self.base_url}{path}{query}"
+    def _get_json(
+        self,
+        url: str,
+        params: Optional[Dict[str, Any]] = None,
+        with_auth: bool = False,
+    ) -> Any:
+        full_url = f"{url}?{urlencode(params)}" if params else url
         headers = {"Accept": "application/json", "User-Agent": "IGOR-Signal-Bot/1.0"}
-        if self.api_key:
+        if with_auth and self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
             headers["X-API-Key"] = self.api_key
 
-        req = Request(url, headers=headers, method="GET")
+        req = Request(full_url, headers=headers, method="GET")
         with urlopen(req, timeout=15) as resp:
             raw = resp.read().decode("utf-8")
             return json.loads(raw)
@@ -39,20 +70,76 @@ class MarketDataClient:
         if self.use_mock:
             return [f"PAIR{i:03d}-USDT-SWAP" for i in range(1, limit + 1)]
 
-        data = self._get_json("/symbols", {"limit": limit})
+        if self.source == "okx":
+            payload = self._get_json(
+                f"{self.OKX_BASE_URL}/api/v5/market/tickers",
+                {"instType": "SWAP"},
+                with_auth=False,
+            )
+            rows = payload.get("data", []) if isinstance(payload, dict) else []
+            usdt_swaps = [
+                row
+                for row in rows
+                if str(row.get("instId", "")).endswith("-USDT-SWAP")
+            ]
+            usdt_swaps.sort(
+                key=lambda row: float(row.get("volCcy24h") or 0.0),
+                reverse=True,
+            )
+            return [str(row["instId"]) for row in usdt_swaps[:limit]]
+
+        data = self._get_json(f"{self.base_url}/symbols", {"limit": limit}, with_auth=True)
         if isinstance(data, list):
             return [str(x) for x in data[:limit]]
         if isinstance(data, dict) and isinstance(data.get("symbols"), list):
             return [str(x) for x in data["symbols"][:limit]]
         return []
 
-    def get_klines(self, symbol: str, timeframe: str = "15m", limit: int = 120) -> pd.DataFrame:
+    def get_klines(
+        self,
+        symbol: str,
+        timeframe: str = "15m",
+        limit: int = 120,
+    ) -> pd.DataFrame:
         if self.use_mock:
             return self._mock_klines(symbol, rows=limit)
 
+        if self.source == "okx":
+            bar = self.OKX_BAR_MAP.get(timeframe, timeframe)
+            payload = self._get_json(
+                f"{self.OKX_BASE_URL}/api/v5/market/candles",
+                {"instId": symbol, "bar": bar, "limit": str(limit)},
+                with_auth=False,
+            )
+            rows = payload.get("data", []) if isinstance(payload, dict) else []
+            if not rows:
+                return pd.DataFrame()
+
+            # OKX повертає свічки від новіших до старіших — розвертаємо у хронологічний порядок
+            rows = list(reversed(rows))
+            df = pd.DataFrame(
+                rows,
+                columns=[
+                    "ts",
+                    "open",
+                    "high",
+                    "low",
+                    "close",
+                    "vol",
+                    "volCcy",
+                    "volCcyQuote",
+                    "confirm",
+                ],
+            )
+            for col in ("open", "high", "low", "close", "volCcyQuote"):
+                df[col] = pd.to_numeric(df[col], errors="coerce")
+            df["volume"] = df["volCcyQuote"]
+            return df.dropna(subset=["open", "high", "low", "close", "volume"]).reset_index(drop=True)
+
         data = self._get_json(
-            "/klines",
+            f"{self.base_url}/klines",
             {"symbol": symbol, "timeframe": timeframe, "limit": limit},
+            with_auth=True,
         )
         rows = data.get("data", data) if isinstance(data, dict) else data
         if not rows:
@@ -84,7 +171,6 @@ class MarketDataClient:
             step = rng.normal(0.0, 0.004)
             closes.append(max(0.01, closes[-1] * (1.0 + step)))
 
-        # На останніх свічках частини пар формуємо імпульс і SMC-структуру для перевірки
         if seed % 15 == 0:
             last_ref = closes[-4]
             closes[-3] = last_ref * 1.003
@@ -100,7 +186,6 @@ class MarketDataClient:
         low_arr = np.minimum(open_arr, close_arr) - spread
 
         if seed % 15 == 0:
-            # Імітація збору ліквідності (SWEEP) та FVG
             low_arr[-2] = min(low_arr[-8:-2]) * 0.996
             close_arr[-1] = max(close_arr[-1], min(low_arr[-8:-2]) * 1.004)
             high_arr[-1] = max(high_arr[-1], close_arr[-1] * 1.003)
@@ -154,6 +239,7 @@ async def send_telegram_messages(messages: List[str]) -> None:
 
 
 def build_client() -> MarketDataClient:
+    source = os.getenv("DATA_SOURCE", getattr(config, "DATA_SOURCE", "okx")).strip().lower()
     api_url = (
         os.getenv("DATA_API_URL", "").strip()
         or os.getenv("TRADER_PRO_API_URL", "").strip()
@@ -163,8 +249,17 @@ def build_client() -> MarketDataClient:
         or os.getenv("TRADER_PRO_API_KEY", "").strip()
     )
     use_mock = os.getenv("USE_MOCK_DATA", "").strip().lower() in ("1", "true", "yes")
-    client = MarketDataClient(base_url=api_url, api_key=api_key, use_mock=use_mock)
-    mode_label = "MOCK" if client.use_mock else f"API ({client.base_url})"
+    client = MarketDataClient(
+        source=source,
+        base_url=api_url,
+        api_key=api_key,
+        use_mock=use_mock,
+    )
+    mode_label = (
+        "MOCK"
+        if client.use_mock
+        else ("OKX SWAP" if client.source == "okx" else f"API ({client.base_url})")
+    )
     print(f"[INIT] Джерело ринкових даних: {mode_label}", flush=True)
     return client
 
