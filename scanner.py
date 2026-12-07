@@ -1,3 +1,4 @@
+import time
 from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 import pandas as pd
@@ -59,20 +60,12 @@ class OkxSwapClient:
         if not rows:
             return pd.DataFrame()
 
-        # OKX повертає свічки від новіших до старіших — розвертаємо у хронологічний порядок
         rows = list(reversed(rows))
         df = pd.DataFrame(
             rows,
             columns=[
-                "ts",
-                "open",
-                "high",
-                "low",
-                "close",
-                "vol",
-                "volCcy",
-                "volCcyQuote",
-                "confirm",
+                "ts", "open", "high", "low", "close",
+                "vol", "volCcy", "volCcyQuote", "confirm",
             ],
         )
         for col in ["open", "high", "low", "close", "volCcyQuote"]:
@@ -162,13 +155,13 @@ def _evaluate_symbol(symbol: str, df: pd.DataFrame, timeframe: str) -> Optional[
         stop_loss = entry - risk_dist
         tp1 = entry + risk_dist * rr
         tp2 = entry + risk_dist * (rr + 1.0)
-        tp3 = entry + risk_dist * (rr + 2.5)
+        tp3 = entry + risk_dist * (rr + 2.0)
     else:
         entry = last_close
         stop_loss = entry + risk_dist
         tp1 = entry - risk_dist * rr
         tp2 = entry - risk_dist * (rr + 1.0)
-        tp3 = entry - risk_dist * (rr + 2.5)
+        tp3 = entry - risk_dist * (rr + 2.0)
 
     prec = 6 if last_close < 1 else (4 if last_close < 100 else 2)
     return {
@@ -226,6 +219,7 @@ def run_scan(
                 )
                 if on_signal:
                     on_signal(sig)
+            time.sleep(0.05)
         except Exception as exc:
             errors += 1
             print(f"[ERR] {symbol}: {exc}", flush=True)
