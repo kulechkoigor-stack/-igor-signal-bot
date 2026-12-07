@@ -1,225 +1,143 @@
-"""
-Trade outcome tracker for IGOR Smart Signals PRO.
+import json
+import os
+from typing import Any, Dict, List
 
-Tracks TP1 / TP2 / TP3 / SL / TIMEOUT and records outcomes.
-"""
+import pandas as pd
 
-import time
-import logging
-
-logger = logging.getLogger(__name__)
-
-TRADE_MAX_AGE = 86_400
-
-# Current trades held in memory.
-# One active trade per symbol and direction.
-_open_trades = {}
+STATE_FILE = os.getenv("TRADE_STATE_FILE", "open_trades.json")
+MAX_TRADE_BARS = int(os.getenv("MAX_TRADE_BARS", "48"))  # 48 * 15m = 12 годин
 
 
-def register(sig: dict) -> None:
-    """Register a signal after it has been sent successfully."""
-
+def load_open_trades(path: str = STATE_FILE) -> List[Dict[str, Any]]:
+    if not os.path.exists(path):
+        return []
     try:
-        symbol = str(sig["symbol"]).strip().upper()
-        direction = str(
-            sig.get("direction") or sig.get("side") or ""
-        ).strip().upper()
-
-        if not symbol or direction not in ("LONG", "SHORT"):
-            logger.warning("[TradeTracker] Invalid symbol/direction")
-            return
-
-        entry = float(sig["entry"])
-        sl = float(sig["sl"])
-        tp1 = float(sig["tp1"])
-        tp2 = float(sig["tp2"])
-        tp3 = float(sig["tp3"])
-
-        values = (entry, sl, tp1, tp2, tp3)
-
-        if not all(value > 0 for value in values):
-            logger.warning(
-                "[TradeTracker] Invalid price levels for %s", symbol
-            )
-            return
-
-        if direction == "LONG":
-            valid = sl < entry < tp1 < tp2 < tp3
-        else:
-            valid = tp3 < tp2 < tp1 < entry < sl
-
-        if not valid:
-            logger.warning(
-                "[TradeTracker] Invalid level ordering for %s %s",
-                symbol, direction
-            )
-            return
-
-        key = f"{symbol}|{direction}"
-
-        if key in _open_trades:
-            logger.warning(
-                "[TradeTracker] Already tracking %s; new signal not registered",
-                key
-            )
-            return
-
-        _open_trades[key] = {
-            "symbol": symbol,
-            "direction": direction,
-            "entry": entry,
-            "sl": sl,
-            "tp1": tp1,
-            "tp2": tp2,
-            "tp3": tp3,
-            "score": int(sig.get("score", 0)),
-            "rr": float(sig.get("rr") or 0),
-            "tp1_hit": False,
-            "tp2_hit": False,
-            "tp3_hit": False,
-            "opened_at": time.time(),
-        }
-
-        logger.info("[TradeTracker] Registered %s", key)
-
-    except (KeyError, TypeError, ValueError, OverflowError) as exc:
-        logger.error("[TradeTracker] Invalid signal: %s", exc)
-
-
-def _next_event(trade: dict, price: float):
-    """Return the next target event or stop-loss event."""
-
-    if trade["direction"] == "LONG":
-        tp1_reached = price >= trade["tp1"]
-        tp2_reached = price >= trade["tp2"]
-        tp3_reached = price >= trade["tp3"]
-        sl_reached = price <= trade["sl"]
-    else:
-        tp1_reached = price <= trade["tp1"]
-        tp2_reached = price <= trade["tp2"]
-        tp3_reached = price <= trade["tp3"]
-        sl_reached = price >= trade["sl"]
-
-    # If price jumps across several targets, report the furthest one.
-    # The statistics trackers infer all preceding TP milestones.
-    if tp3_reached and not trade["tp3_hit"]:
-        trade["tp1_hit"] = True
-        trade["tp2_hit"] = True
-        trade["tp3_hit"] = True
-        return "TP3"
-
-    if tp2_reached and not trade["tp2_hit"]:
-        trade["tp1_hit"] = True
-        trade["tp2_hit"] = True
-        return "TP2"
-
-    if tp1_reached and not trade["tp1_hit"]:
-        trade["tp1_hit"] = True
-        return "TP1"
-
-    if sl_reached:
-        return "SL"
-
-    return None
-
-
-def _record_statistics(trade: dict, event: str) -> None:
-    """Record each statistics destination independently."""
-
-    try:
-        import stats_tracker
-        stats_tracker.record_outcome(trade, event)
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
     except Exception:
-        logger.exception(
-            "[TradeTracker] stats_tracker recording failed"
-        )
-
-    try:
-        import stats24_tracker
-        stats24_tracker.record_outcome(trade, event)
-    except Exception:
-        logger.exception(
-            "[TradeTracker] stats24_tracker recording failed"
-        )
+        return []
 
 
-def poll(client) -> None:
-    """Check tracked trades against current prices and expiry."""
+def save_open_trades(trades: List[Dict[str, Any]], path: str = STATE_FILE) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(trades, f, ensure_ascii=False, indent=2)
 
-    if not _open_trades:
-        return
 
-    try:
-        from telegram_notifier import send_trade_update
-    except Exception:
-        logger.exception(
-            "[TradeTracker] Cannot import Telegram notifier"
-        )
-        send_trade_update = None
+def add_trade_from_signal(trades: List[Dict[str, Any]], signal: Dict[str, Any]) -> List[Dict[str, Any]]:
+    symbol = signal["symbol"]
+    side = signal["side"]
+    # Уникаємо дубля активної угоди по тій самій парі й напрямку
+    for t in trades:
+        if t.get("symbol") == symbol and t.get("side") == side and t.get("status") == "OPEN":
+            return trades
 
-    now = time.time()
-    to_drop = []
+    trade = {
+        "symbol": symbol,
+        "timeframe": signal.get("timeframe", "15m"),
+        "side": side,
+        "signal_type": signal.get("signal_type", "SETUP"),
+        "entry": float(signal["entry"]),
+        "stop_loss": float(signal["stop_loss"]),
+        "tp1": float(signal["tp1"]),
+        "tp2": float(signal["tp2"]),
+        "tp3": float(signal["tp3"]),
+        "tp1_hit": False,
+        "tp2_hit": False,
+        "bars_held": 0,
+        "status": "OPEN",
+    }
+    trades.append(trade)
+    return trades
 
-    for key, trade in list(_open_trades.items()):
 
-        if now - trade["opened_at"] > TRADE_MAX_AGE:
-            logger.info("[TradeTracker] Expired %s", key)
+def _format_update_message(trade: Dict[str, Any], event: str, price: float) -> str:
+    icon = "🛑" if event == "SL" else ("⏱️" if "TIMEOUT" in event else "✅")
+    return (
+        f"{icon} <b>{event}</b> | <b>{trade['symbol']}</b> ({trade['timeframe']})\n"
+        f"Напрямок: <b>{trade['side']}</b> | Вхід: <code>{trade['entry']}</code> | Ціна: <code>{price}</code>\n"
+        f"SL: <code>{trade['stop_loss']}</code> | TP1: <code>{trade['tp1']}</code> | "
+        f"TP2: <code>{trade['tp2']}</code> | TP3: <code>{trade['tp3']}</code>"
+    )
 
-            # Record timeout in both statistics trackers before removing it.
-            _record_statistics(trade, "TIMEOUT")
 
-            if send_trade_update:
-                try:
-                    send_trade_update(trade, "TIMEOUT")
-                except Exception:
-                    logger.exception(
-                        "[TradeTracker] Timeout notification failed"
-                    )
+def evaluate_open_trades(
+    client: Any,
+    trades: List[Dict[str, Any]],
+    max_bars: int = MAX_TRADE_BARS,
+) -> tuple[List[Dict[str, Any]], List[str]]:
+    remaining: List[Dict[str, Any]] = []
+    notifications: List[str] = []
 
-            to_drop.append(key)
+    for trade in trades:
+        if trade.get("status") != "OPEN":
             continue
+
+        symbol = trade["symbol"]
+        tf = trade.get("timeframe", "15m")
+        side = trade["side"]
+        sl = float(trade["stop_loss"])
+        tp1 = float(trade["tp1"])
+        tp2 = float(trade["tp2"])
+        tp3 = float(trade["tp3"])
 
         try:
-            price = client.get_price(trade["symbol"])
-            price = float(price) if price is not None else None
-        except Exception as exc:
-            logger.warning(
-                "[TradeTracker] Price fetch failed for %s: %s",
-                trade["symbol"], exc
-            )
-            continue
+            df: pd.DataFrame = client.get_klines(symbol=symbol, timeframe=tf, limit=10)
+            if df.empty:
+                remaining.append(trade)
+                continue
 
-        if price is None or price <= 0:
-            continue
+            last_row = df.iloc[-1]
+            high = float(last_row["high"])
+            low = float(last_row["low"])
+            close = float(last_row["close"])
 
-        trade["current_price"] = price
-        event = _next_event(trade, price)
+            trade["bars_held"] = int(trade.get("bars_held", 0)) + 1
+            closed = False
 
-        if event is None:
-            continue
+            if side == "LONG":
+                if low <= sl:
+                    notifications.append(_format_update_message(trade, "SL", sl))
+                    closed = True
+                else:
+                    if not trade.get("tp1_hit") and high >= tp1:
+                        trade["tp1_hit"] = True
+                        notifications.append(_format_update_message(trade, "TP1", tp1))
+                    if not trade.get("tp2_hit") and high >= tp2:
+                        trade["tp2_hit"] = True
+                        notifications.append(_format_update_message(trade, "TP2", tp2))
+                    if high >= tp3:
+                        notifications.append(_format_update_message(trade, "TP3", tp3))
+                        closed = True
+            else:  # SHORT
+                if high >= sl:
+                    notifications.append(_format_update_message(trade, "SL", sl))
+                    closed = True
+                else:
+                    if not trade.get("tp1_hit") and low <= tp1:
+                        trade["tp1_hit"] = True
+                        notifications.append(_format_update_message(trade, "TP1", tp1))
+                    if not trade.get("tp2_hit") and low <= tp2:
+                        trade["tp2_hit"] = True
+                        notifications.append(_format_update_message(trade, "TP2", tp2))
+                    if low <= tp3:
+                        notifications.append(_format_update_message(trade, "TP3", tp3))
+                        closed = True
 
-        logger.info(
-            "[TradeTracker] %s — %s at %s", key, event, price
-        )
-
-        _record_statistics(trade, event)
-
-        if send_trade_update:
-            try:
-                send_trade_update(trade, event)
-            except Exception:
-                logger.exception(
-                    "[TradeTracker] Telegram update failed"
+            if not closed and trade["bars_held"] >= max_bars:
+                event = (
+                    "TP2_TIMEOUT"
+                    if trade.get("tp2_hit")
+                    else ("TP1_TIMEOUT" if trade.get("tp1_hit") else "TIMEOUT")
                 )
+                notifications.append(_format_update_message(trade, event, close))
+                closed = True
 
-        if event in ("TP3", "SL"):
-            to_drop.append(key)
+            if not closed:
+                remaining.append(trade)
 
-    for key in to_drop:
-        _open_trades.pop(key, None)
-        logger.info("[TradeTracker] Closed %s", key)
+        except Exception as exc:
+            print(f"[TRACK ERR] {symbol}: {exc}", flush=True)
+            remaining.append(trade)
 
-
-def open_count() -> int:
-    """Return the number of currently tracked trades."""
-    return len(_open_trades)
+    return remaining, notifications
