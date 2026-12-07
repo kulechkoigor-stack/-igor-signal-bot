@@ -34,7 +34,8 @@ TELEGRAM_CHAT_ID = _get_env_str(
     "CHAT_ID", _get_env_str("TELEGRAM_CHAT_ID", "")
 )
 
-# Таймфрейм та кількість пар
+# Джерело даних, таймфрейм та кількість пар
+DATA_SOURCE = _get_env_str("DATA_SOURCE", "okx")
 TIMEFRAME = _get_env_str("TIMEFRAME", "15m")
 TOP_PAIRS_LIMIT = _get_env_int("TOP_PAIRS_LIMIT", 150)
 SCAN_INTERVAL_SEC = _get_env_int("SCAN_INTERVAL_SEC", 900)  # 15 хв
