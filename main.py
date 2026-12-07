@@ -1,101 +1,18 @@
 import asyncio
-import json
 import os
 import time
-from typing import Any, Dict, List, Optional
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from typing import Any, Dict, List
 
-import pandas as pd
 from telegram import Bot
 
 import config
-from scanner import run_scan
-
-
-class OkxMarketDataClient:
-    """Клієнт реальних ринкових даних OKX для інструментів USDT-SWAP."""
-
-    BASE_URL = "https://www.okx.com"
-    BAR_MAP = {
-        "1m": "1m",
-        "3m": "3m",
-        "5m": "5m",
-        "15m": "15m",
-        "30m": "30m",
-        "1h": "1H",
-        "2h": "2H",
-        "4h": "4H",
-        "6h": "6H",
-        "12h": "12H",
-        "1d": "1D",
-    }
-
-    def __init__(self, timeout: int = 15):
-        self.timeout = timeout
-
-    def _get_json(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
-        query = f"?{urlencode(params)}" if params else ""
-        url = f"{self.BASE_URL}{path}{query}"
-        headers = {
-            "Accept": "application/json",
-            "User-Agent": "IGOR-Signal-Bot/1.0",
-        }
-        req = Request(url, headers=headers, method="GET")
-        with urlopen(req, timeout=self.timeout) as resp:
-            raw = resp.read().decode("utf-8")
-            return json.loads(raw)
-
-    def get_top_symbols(self, limit: int = 150) -> List[str]:
-        payload = self._get_json("/api/v5/market/tickers", {"instType": "SWAP"})
-        rows = payload.get("data", []) if isinstance(payload, dict) else []
-
-        usdt_swaps = [
-            row
-            for row in rows
-            if str(row.get("instId", "")).endswith("-USDT-SWAP")
-        ]
-        usdt_swaps.sort(
-            key=lambda row: float(row.get("volCcy24h") or 0.0),
-            reverse=True,
-        )
-        return [str(row["instId"]) for row in usdt_swaps[:limit]]
-
-    def get_klines(
-        self,
-        symbol: str,
-        timeframe: str = "15m",
-        limit: int = 120,
-    ) -> pd.DataFrame:
-        bar = self.BAR_MAP.get(timeframe, timeframe)
-        payload = self._get_json(
-            "/api/v5/market/candles",
-            {"instId": symbol, "bar": bar, "limit": str(limit)},
-        )
-        rows = payload.get("data", []) if isinstance(payload, dict) else []
-        if not rows:
-            return pd.DataFrame()
-
-        # OKX повертає свічки від новіших до старіших — переводимо у хронологічний порядок
-        rows = list(reversed(rows))
-        df = pd.DataFrame(
-            rows,
-            columns=[
-                "ts",
-                "open",
-                "high",
-                "low",
-                "close",
-                "vol",
-                "volCcy",
-                "volCcyQuote",
-                "confirm",
-            ],
-        )
-        for col in ("open", "high", "low", "close", "volCcyQuote"):
-            df[col] = pd.to_numeric(df[col], errors="coerce")
-        df["volume"] = df["volCcyQuote"]
-        return df.dropna(subset=["open", "high", "low", "close", "volume"]).reset_index(drop=True)
+from scanner import OkxSwapClient, run_scan
+from trade_tracker import (
+    add_trade_from_signal,
+    evaluate_open_trades,
+    load_open_trades,
+    save_open_trades,
+)
 
 
 def format_signal_message(signal: Dict[str, Any]) -> str:
@@ -130,9 +47,36 @@ async def send_telegram_messages(messages: List[str]) -> None:
             )
 
 
-def build_client() -> OkxMarketDataClient:
+def build_client() -> OkxSwapClient:
     print("[INIT] Джерело ринкових даних: OKX SWAP (LIVE)", flush=True)
-    return OkxMarketDataClient(timeout=15)
+    return OkxSwapClient(timeout=15)
+
+
+def run_cycle(client: OkxSwapClient) -> None:
+    trades = load_open_trades()
+    trades, trade_updates = evaluate_open_trades(client=client, trades=trades)
+
+    queued_messages: List[str] = list(trade_updates)
+
+    def on_signal(sig: Dict[str, Any]) -> None:
+        nonlocal trades
+        trades = add_trade_from_signal(trades, sig)
+        queued_messages.append(format_signal_message(sig))
+
+    run_scan(client=client, on_signal=on_signal)
+    save_open_trades(trades)
+
+    if queued_messages:
+        try:
+            asyncio.run(send_telegram_messages(queued_messages))
+            print(
+                f"[TG] Відправлено повідомлень: {len(queued_messages)} (відкритих угод: {len(trades)})",
+                flush=True,
+            )
+        except Exception as exc:
+            print(f"[TG ERROR] Не вдалося відправити алерти: {exc}", flush=True)
+    else:
+        print(f"[INFO] Нових подій немає (відкритих угод: {len(trades)})", flush=True)
 
 
 def run_loop() -> None:
@@ -142,22 +86,7 @@ def run_loop() -> None:
 
     while True:
         cycle_start = time.monotonic()
-        queued_messages: List[str] = []
-
-        def on_signal(sig: Dict[str, Any]) -> None:
-            queued_messages.append(format_signal_message(sig))
-
-        run_scan(client=client, on_signal=on_signal)
-
-        if queued_messages:
-            try:
-                asyncio.run(send_telegram_messages(queued_messages))
-                print(
-                    f"[TG] Відправлено повідомлень: {len(queued_messages)}",
-                    flush=True,
-                )
-            except Exception as exc:
-                print(f"[TG ERROR] Не вдалося відправити алерти: {exc}", flush=True)
+        run_cycle(client)
 
         if run_once:
             break
