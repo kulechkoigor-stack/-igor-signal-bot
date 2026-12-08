@@ -11,7 +11,7 @@
     "tp3": 0.047907,
     "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 5,
+    "bars_held": 6,
     "status": "OPEN"
   },
   {
@@ -26,7 +26,7 @@
     "tp3": 0.089,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 5,
+    "bars_held": 6,
     "status": "OPEN"
   },
   {
@@ -41,7 +41,7 @@
     "tp3": 0.000101,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 3,
+    "bars_held": 4,
     "status": "OPEN"
   },
   {
@@ -56,7 +56,7 @@
     "tp3": 0.069592,
     "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 3,
+    "bars_held": 4,
     "status": "OPEN"
   },
   {
@@ -71,7 +71,7 @@
     "tp3": 0.011862,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 3,
+    "bars_held": 4,
     "status": "OPEN"
   },
   {
@@ -86,7 +86,7 @@
     "tp3": 0.002338,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 3,
+    "bars_held": 4,
     "status": "OPEN"
   },
   {
@@ -101,7 +101,7 @@
     "tp3": 0.002058,
     "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 3,
+    "bars_held": 4,
     "status": "OPEN"
   },
   {
@@ -116,7 +116,7 @@
     "tp3": 0.01252,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 3,
+    "bars_held": 4,
     "status": "OPEN"
   }
 ]
