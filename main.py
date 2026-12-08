@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 from telegram import Bot
 
 import config
-from scanner import OkxSwapClient, run_scan
+from scanner import BinanceFuturesClient, OkxSwapClient, run_scan
 from trade_tracker import (
     add_trade_from_signal,
     evaluate_open_trades,
@@ -53,12 +53,16 @@ async def send_telegram_messages(messages: List[str]) -> int:
     return sent_count
 
 
-def build_client() -> OkxSwapClient:
+def build_client() -> Any:
+    source = str(getattr(config, "DATA_SOURCE", "okx")).strip().lower()
+    if source in ("binance", "binance_futures", "fapi"):
+        print("[INIT] Джерело ринкових даних: BINANCE FUTURES (LIVE)", flush=True)
+        return BinanceFuturesClient(timeout=15)
     print("[INIT] Джерело ринкових даних: OKX SWAP (LIVE)", flush=True)
     return OkxSwapClient(timeout=15)
 
 
-def run_cycle(client: OkxSwapClient) -> None:
+def run_cycle(client: Any) -> None:
     trades = load_open_trades()
     trades, trade_updates = evaluate_open_trades(client=client, trades=trades)
 
