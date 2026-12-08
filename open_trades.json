@@ -11,7 +11,7 @@
     "tp3": 0.047907,
     "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 4,
+    "bars_held": 5,
     "status": "OPEN"
   },
   {
@@ -26,7 +26,7 @@
     "tp3": 0.089,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 4,
+    "bars_held": 5,
     "status": "OPEN"
   },
   {
@@ -41,7 +41,7 @@
     "tp3": 0.000101,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 2,
+    "bars_held": 3,
     "status": "OPEN"
   },
   {
@@ -54,9 +54,9 @@
     "tp1": 0.063122,
     "tp2": 0.066358,
     "tp3": 0.069592,
-    "tp1_hit": false,
+    "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 2,
+    "bars_held": 3,
     "status": "OPEN"
   },
   {
@@ -71,7 +71,7 @@
     "tp3": 0.011862,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 2,
+    "bars_held": 3,
     "status": "OPEN"
   },
   {
@@ -86,7 +86,7 @@
     "tp3": 0.002338,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 2,
+    "bars_held": 3,
     "status": "OPEN"
   },
   {
@@ -99,24 +99,9 @@
     "tp1": 0.002035,
     "tp2": 0.002046,
     "tp3": 0.002058,
-    "tp1_hit": false,
+    "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 2,
-    "status": "OPEN"
-  },
-  {
-    "symbol": "MOODENG-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "LONG",
-    "signal_type": "PUMP",
-    "entry": 0.02699,
-    "stop_loss": 0.026848,
-    "tp1": 0.027203,
-    "tp2": 0.027345,
-    "tp3": 0.027488,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 2,
+    "bars_held": 3,
     "status": "OPEN"
   },
   {
@@ -131,7 +116,7 @@
     "tp3": 0.01252,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 2,
+    "bars_held": 3,
     "status": "OPEN"
   }
 ]
