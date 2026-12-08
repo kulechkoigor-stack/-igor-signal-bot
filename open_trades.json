@@ -11,7 +11,7 @@
     "tp3": 0.047907,
     "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 19,
+    "bars_held": 20,
     "status": "OPEN"
   },
   {
@@ -26,7 +26,7 @@
     "tp3": 0.089,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 19,
+    "bars_held": 20,
     "status": "OPEN"
   },
   {
@@ -41,7 +41,7 @@
     "tp3": 0.002338,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 17,
+    "bars_held": 18,
     "status": "OPEN"
   },
   {
@@ -56,7 +56,7 @@
     "tp3": 0.00473543,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 0,
+    "bars_held": 1,
     "status": "OPEN"
   }
 ]
