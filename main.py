@@ -28,23 +28,29 @@ def format_signal_message(signal: Dict[str, Any]) -> str:
     )
 
 
-async def send_telegram_messages(messages: List[str]) -> None:
+async def send_telegram_messages(messages: List[str]) -> int:
     if not messages:
-        return
+        return 0
     if not config.TELEGRAM_BOT_TOKEN or not config.TELEGRAM_CHAT_ID:
         print(
             "[WARN] BOT_TOKEN/TELEGRAM_BOT_TOKEN або CHAT_ID/TELEGRAM_CHAT_ID не задані — відправка в Telegram пропущена.",
             flush=True,
         )
-        return
+        return 0
 
+    sent_count = 0
     async with Bot(token=config.TELEGRAM_BOT_TOKEN) as bot:
         for msg in messages:
-            await bot.send_message(
-                chat_id=config.TELEGRAM_CHAT_ID,
-                text=msg,
-                parse_mode="HTML",
-            )
+            try:
+                await bot.send_message(
+                    chat_id=config.TELEGRAM_CHAT_ID,
+                    text=msg,
+                    parse_mode="HTML",
+                )
+                sent_count += 1
+            except Exception as exc:
+                print(f"[TG MSG ERR] Не вдалося відправити одне повідомлення: {exc}", flush=True)
+    return sent_count
 
 
 def build_client() -> OkxSwapClient:
@@ -68,9 +74,9 @@ def run_cycle(client: OkxSwapClient) -> None:
 
     if queued_messages:
         try:
-            asyncio.run(send_telegram_messages(queued_messages))
+            sent = asyncio.run(send_telegram_messages(queued_messages))
             print(
-                f"[TG] Відправлено повідомлень: {len(queued_messages)} (відкритих угод: {len(trades)})",
+                f"[TG] Відправлено повідомлень: {sent}/{len(queued_messages)} (відкритих угод: {len(trades)})",
                 flush=True,
             )
         except Exception as exc:
@@ -86,7 +92,10 @@ def run_loop() -> None:
 
     while True:
         cycle_start = time.monotonic()
-        run_cycle(client)
+        try:
+            run_cycle(client)
+        except Exception as exc:
+            print(f"[CYCLE ERR] Помилка під час циклу: {exc}", flush=True)
 
         if run_once:
             break
