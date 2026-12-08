@@ -1,3 +1,4 @@
+import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
 import numpy as np
@@ -5,6 +6,8 @@ import pandas as pd
 import requests
 
 import config
+
+logger = logging.getLogger(__name__)
 
 
 class OkxSwapClient:
@@ -75,95 +78,134 @@ class OkxSwapClient:
         return df[["ts", "open", "high", "low", "close", "volume"]]
 
 
-def _evaluate_symbol(symbol: str, df: pd.DataFrame, timeframe: str) -> Optional[Dict[str, Any]]:
-    closes = df["close"].to_numpy(dtype=float)
-    highs = df["high"].to_numpy(dtype=float)
-    lows = df["low"].to_numpy(dtype=float)
-    vols = df["volume"].to_numpy(dtype=float)
+def _compute_rsi(series: pd.Series, period: int = 14) -> pd.Series:
+    delta = series.diff()
+    gain = delta.where(delta > 0, 0.0).rolling(window=period).mean()
+    loss = (-delta.where(delta < 0, 0.0)).rolling(window=period).mean()
+    rs = gain / loss.replace(0.0, np.nan)
+    return 100.0 - (100.0 / (1.0 + rs))
 
-    if len(closes) < 30:
+
+def _evaluate_symbol(symbol: str, df_15m: pd.DataFrame, timeframe: str) -> Optional[Dict[str, Any]]:
+    if df_15m is None or len(df_15m) < 30:
         return None
 
-    last_close = closes[-1]
-    prev_close = closes[-4]
-    if prev_close <= 0 or last_close <= 0:
+    df = df_15m.copy()
+
+    if "atr" not in df.columns:
+        high_low = df["high"] - df["low"]
+        high_close = np.abs(df["high"] - df["close"].shift())
+        low_close = np.abs(df["low"] - df["close"].shift())
+        ranges = pd.concat([high_low, high_close, low_close], axis=1)
+        df["atr"] = ranges.max(axis=1).rolling(14).mean()
+
+    if "vol_ma" not in df.columns:
+        df["vol_ma"] = df["volume"].rolling(window=20).mean()
+
+    if "rsi" not in df.columns:
+        df["rsi"] = _compute_rsi(df["close"], period=14)
+
+    latest = df.iloc[-1]
+    open_val = float(latest.get("open", 0.0))
+    high = float(latest.get("high", 0.0))
+    low = float(latest.get("low", 0.0))
+    close = float(latest.get("close", 0.0))
+    volume = float(latest.get("volume", 0.0))
+    vol_ma = float(latest.get("vol_ma", 0.0))
+    atr = float(latest.get("atr", 0.0))
+    rsi = float(latest.get("rsi", 50.0)) if pd.notna(latest.get("rsi")) else 50.0
+
+    if open_val <= 0.0 or close <= 0.0 or atr <= 0.0 or vol_ma <= 0.0:
         return None
 
-    momentum_pct = round(((last_close - prev_close) / prev_close) * 100.0, 2)
-    avg_vol = float(np.mean(vols[-21:-1])) if len(vols) >= 21 and np.mean(vols[-21:-1]) > 0 else 1.0
-    volume_ratio = round(float(vols[-1]) / avg_vol, 2)
-
-    tr = np.maximum(
-        highs[1:] - lows[1:],
-        np.maximum(np.abs(highs[1:] - closes[:-1]), np.abs(lows[1:] - closes[:-1])),
-    )
-    atr_val = float(np.mean(tr[-14:])) if len(tr) >= 14 else float(np.mean(tr))
-    atr_pct = round((atr_val / last_close) * 100.0, 2)
-
-    min_momentum = float(getattr(config, "MIN_MOMENTUM_PCT", 0.5))
-    min_vol_ratio = float(getattr(config, "MIN_VOLUME_RATIO", 1.5))
-    min_atr_pct = float(getattr(config, "MIN_ATR_PCT", 0.3))
-    max_atr_pct = float(getattr(config, "MAX_ATR_PCT", 8.0))
-    min_score_standard = float(getattr(config, "MIN_SCORE_STANDARD", 85.0))
-    min_score_impulse = float(getattr(config, "MIN_SCORE_IMPULSE", 75.0))
-    min_rr = float(getattr(config, "MIN_RR_RATIO", 1.5))
-    sweep_bonus = float(getattr(config, "SMC_SWEEP_BONUS", 10.0))
-    fvg_bonus = float(getattr(config, "SMC_FVG_BONUS", 10.0))
-
-    if atr_pct < min_atr_pct or atr_pct > max_atr_pct:
-        return None
-    if abs(momentum_pct) < min_momentum or volume_ratio < min_vol_ratio:
+    min_vol_ratio = float(getattr(config, "MIN_VOLUME_RATIO", 2.3))
+    volume_ratio = volume / vol_ma
+    if volume_ratio < min_vol_ratio:
         return None
 
-    side = "LONG" if momentum_pct > 0 else "SHORT"
-    is_impulse = abs(momentum_pct) >= 1.5 and volume_ratio >= 2.0
-    signal_type = (
-        ("PUMP" if side == "LONG" else "DUMP")
-        if is_impulse
-        else ("LONG_SETUP" if side == "LONG" else "SHORT_SETUP")
-    )
-
-    smc_tags: List[str] = []
-    smc_points = 0.0
-    if side == "LONG" and lows[-2] < np.min(lows[-10:-2]) and last_close > np.min(lows[-10:-2]):
-        smc_tags.append("SWEEP")
-        smc_points += sweep_bonus
-    if side == "SHORT" and highs[-2] > np.max(highs[-10:-2]) and last_close < np.max(highs[-10:-2]):
-        smc_tags.append("SWEEP")
-        smc_points += sweep_bonus
-    if len(highs) >= 3 and lows[-1] > highs[-3] and side == "LONG":
-        smc_tags.append("FVG")
-        smc_points += fvg_bonus
-    if len(lows) >= 3 and highs[-1] < lows[-3] and side == "SHORT":
-        smc_tags.append("FVG")
-        smc_points += fvg_bonus
-
-    smc_boosted = len(smc_tags) > 0
-    score = round(
-        min(99.0, 55.0 + abs(momentum_pct) * 6.0 + volume_ratio * 5.0 + smc_points),
-        1,
-    )
-
-    required_score = min_score_impulse if is_impulse else min_score_standard
-    if score < required_score:
+    min_mom = float(getattr(config, "MIN_MOMENTUM_PCT", 1.8))
+    price_change_pct = (close - open_val) / open_val * 100.0
+    candle_range = high - low
+    if candle_range <= 0.0:
         return None
 
-    rr = max(min_rr, 1.5)
-    risk_dist = max(atr_val, last_close * 0.005)
-    if side == "LONG":
-        entry = last_close
-        stop_loss = entry - risk_dist
-        tp1 = entry + risk_dist * rr
-        tp2 = entry + risk_dist * (rr + 1.0)
-        tp3 = entry + risk_dist * (rr + 2.0)
+    max_wick_ratio = float(getattr(config, "MAX_WICK_RATIO", 0.30))
+    max_rsi_long = float(getattr(config, "MAX_RSI_LONG", 85.0))
+    min_rsi_short = float(getattr(config, "MIN_RSI_SHORT", 25.0))
+
+    if price_change_pct >= min_mom:
+        side = "LONG"
+        close_pos_ratio = (high - close) / candle_range
+        if close_pos_ratio > max_wick_ratio or rsi > max_rsi_long:
+            return None
+    elif price_change_pct <= -min_mom:
+        side = "SHORT"
+        close_pos_ratio = (close - low) / candle_range
+        if close_pos_ratio > max_wick_ratio or rsi < min_rsi_short:
+            return None
     else:
-        entry = last_close
-        stop_loss = entry + risk_dist
-        tp1 = entry - risk_dist * rr
-        tp2 = entry - risk_dist * (rr + 1.0)
-        tp3 = entry - risk_dist * (rr + 2.0)
+        return None
 
-    prec = 6 if last_close < 1 else (4 if last_close < 100 else 2)
+    score = 80.0
+    if volume_ratio >= 4.0:
+        score += 15.0
+
+    lows = df["low"].to_numpy(dtype=float)
+    highs = df["high"].to_numpy(dtype=float)
+    smc_tags: List[str] = []
+    sweep_bonus = float(getattr(config, "SMC_SWEEP_BONUS", 5.0))
+    fvg_bonus = float(getattr(config, "SMC_FVG_BONUS", 5.0))
+
+    if len(lows) >= 12 and side == "LONG" and lows[-2] < np.min(lows[-11:-2]) and close > np.min(lows[-11:-2]):
+        smc_tags.append("SWEEP")
+        score += sweep_bonus
+    if len(highs) >= 12 and side == "SHORT" and highs[-2] > np.max(highs[-11:-2]) and close < np.max(highs[-11:-2]):
+        smc_tags.append("SWEEP")
+        score += sweep_bonus
+    if len(highs) >= 3 and side == "LONG" and lows[-1] > highs[-3]:
+        smc_tags.append("FVG")
+        score += fvg_bonus
+    if len(lows) >= 3 and side == "SHORT" and highs[-1] < lows[-3]:
+        smc_tags.append("FVG")
+        score += fvg_bonus
+
+    score = round(min(99.0, score), 1)
+    min_score_limit = float(
+        getattr(config, "MIN_SCORE_NORMAL", getattr(config, "MIN_SCORE_IMPULSE", 75.0))
+    )
+    if score < min_score_limit:
+        return None
+
+    sl_mult = float(getattr(config, "ATR_SL_MULT", 1.8))
+    tp1_mult = float(getattr(config, "ATR_TP1_MULT", 1.5))
+    tp2_mult = float(getattr(config, "ATR_TP2_MULT", 2.5))
+    tp3_mult = float(getattr(config, "ATR_TP3_MULT", 4.0))
+
+    entry = close
+    sl_dist = atr * sl_mult
+    tp1_dist = atr * tp1_mult
+    tp2_dist = atr * tp2_mult
+    tp3_dist = atr * tp3_mult
+
+    if side == "LONG":
+        sl = entry - sl_dist
+        tp1 = entry + tp1_dist
+        tp2 = entry + tp2_dist
+        tp3 = entry + tp3_dist
+    else:
+        sl = entry + sl_dist
+        tp1 = entry - tp1_dist
+        tp2 = entry - tp2_dist
+        tp3 = entry - tp3_dist
+
+    if min(entry, sl, tp1, tp2, tp3) <= 0.0:
+        return None
+
+    rr = round(tp1_dist / sl_dist, 2) if sl_dist > 0 else 1.5
+    atr_pct = round((atr / close) * 100.0, 2)
+    signal_type = "PUMP" if side == "LONG" else "DUMP"
+    prec = 6 if close < 1 else (4 if close < 100 else 2)
+
     return {
         "signal_type": signal_type,
         "symbol": symbol,
@@ -172,15 +214,16 @@ def _evaluate_symbol(symbol: str, df: pd.DataFrame, timeframe: str) -> Optional[
         "score": score,
         "rr": rr,
         "entry": round(entry, prec),
-        "stop_loss": round(stop_loss, prec),
+        "stop_loss": round(sl, prec),
         "tp1": round(tp1, prec),
         "tp2": round(tp2, prec),
         "tp3": round(tp3, prec),
-        "momentum_pct": momentum_pct,
-        "volume_ratio": volume_ratio,
+        "momentum_pct": round(price_change_pct, 2),
+        "volume_ratio": round(volume_ratio, 2),
         "atr_pct": atr_pct,
         "smc_tags": smc_tags,
-        "smc_boosted": smc_boosted,
+        "smc_boosted": len(smc_tags) > 0,
+        "rsi": round(rsi, 1),
     }
 
 
@@ -213,8 +256,8 @@ def run_scan(
                 tags_str = ",".join(sig.get("smc_tags") or [])
                 print(
                     f"[SIGNAL] {sig['symbol']} | {sig['signal_type']} | "
-                    f"SCORE={sig['score']} | RR={sig['rr']} | smc={tags_str} | "
-                    f"smc_boosted={sig['smc_boosted']}",
+                    f"SCORE={sig['score']} | RR={sig['rr']} | RSI={sig.get('rsi')} | "
+                    f"smc={tags_str} | smc_boosted={sig['smc_boosted']}",
                     flush=True,
                 )
                 if on_signal:
@@ -222,6 +265,7 @@ def run_scan(
             time.sleep(0.05)
         except Exception as exc:
             errors += 1
+            logger.error("[%s] Помилка сканування: %s", symbol, exc)
             print(f"[ERR] {symbol}: {exc}", flush=True)
 
     print(
