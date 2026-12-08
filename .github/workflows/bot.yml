@@ -32,6 +32,7 @@ jobs:
           CHAT_ID: ${{ secrets.CHAT_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DATA_SOURCE: ${{ secrets.DATA_SOURCE }}
         run: python main.py
 
       - name: Save open trades state
