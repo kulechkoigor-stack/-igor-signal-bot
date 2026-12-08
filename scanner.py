@@ -78,6 +78,112 @@ class OkxSwapClient:
         return df[["ts", "open", "high", "low", "close", "volume"]]
 
 
+class BinanceFuturesClient:
+    BASE_URL = "https://fapi.binance.com"
+
+    def __init__(self, timeout: int = 15):
+        self.timeout = timeout
+        self.session = requests.Session()
+
+    def get_usdt_futures_symbols(self, limit: int = 150) -> List[str]:
+        url = f"{self.BASE_URL}/fapi/v1/exchangeInfo"
+        resp = self.session.get(url, timeout=self.timeout)
+        print(f"[BINANCE] exchangeInfo STATUS: {resp.status_code}", flush=True)
+        resp.raise_for_status()
+
+        data = resp.json()
+        symbols_data = data.get("symbols")
+        if not isinstance(symbols_data, list):
+            raise RuntimeError(f"Binance returned unexpected payload: {data}")
+
+        symbols = [
+            str(s["symbol"])
+            for s in symbols_data
+            if s.get("quoteAsset") == "USDT"
+            and s.get("status") == "TRADING"
+            and s.get("contractType") == "PERPETUAL"
+            and "symbol" in s
+        ]
+        return symbols[:limit] if limit > 0 else symbols
+
+    def get_top_symbols(self, limit: int = 150) -> List[str]:
+        active_symbols = set(self.get_usdt_futures_symbols(limit=0))
+        ticker_url = f"{self.BASE_URL}/fapi/v1/ticker/24hr"
+        resp = self.session.get(ticker_url, timeout=self.timeout)
+        resp.raise_for_status()
+        tickers = resp.json()
+
+        if isinstance(tickers, list):
+            filtered = [
+                row for row in tickers if str(row.get("symbol", "")) in active_symbols
+            ]
+            filtered.sort(
+                key=lambda row: float(row.get("quoteVolume") or 0.0),
+                reverse=True,
+            )
+            ranked = [str(row["symbol"]) for row in filtered]
+            if ranked:
+                return ranked[:limit]
+
+        return list(active_symbols)[:limit]
+
+    def get_klines(
+        self,
+        symbol: str,
+        timeframe: str = "15m",
+        limit: int = 200,
+    ) -> pd.DataFrame:
+        interval_map = {
+            "1m": "1m",
+            "3m": "3m",
+            "5m": "5m",
+            "15m": "15m",
+            "30m": "30m",
+            "1h": "1h",
+            "2h": "2h",
+            "4h": "4h",
+            "1d": "1d",
+        }
+        interval = interval_map.get(timeframe, timeframe)
+        url = f"{self.BASE_URL}/fapi/v1/klines"
+        resp = self.session.get(
+            url,
+            params={
+                "symbol": symbol,
+                "interval": interval,
+                "limit": min(int(limit), 1500),
+            },
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+        if not isinstance(rows, list) or not rows:
+            return pd.DataFrame()
+
+        df = pd.DataFrame(
+            rows,
+            columns=[
+                "open_time",
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume_base",
+                "close_time",
+                "volume",
+                "trades",
+                "taker_buy_base",
+                "taker_buy_quote",
+                "ignore",
+            ],
+        )
+        for col in ["open", "high", "low", "close", "volume"]:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+        df["ts"] = df["open_time"]
+        df = df.dropna(subset=["open", "high", "low", "close"]).reset_index(drop=True)
+        return df[["ts", "open", "high", "low", "close", "volume"]]
+
+
 def _compute_rsi(series: pd.Series, period: int = 14) -> pd.Series:
     delta = series.diff()
     gain = delta.where(delta > 0, 0.0).rolling(window=period).mean()
@@ -227,11 +333,18 @@ def _evaluate_symbol(symbol: str, df_15m: pd.DataFrame, timeframe: str) -> Optio
     }
 
 
+def _build_default_client() -> Any:
+    source = str(getattr(config, "DATA_SOURCE", "okx")).strip().lower()
+    if source in ("binance", "binance_futures", "fapi"):
+        return BinanceFuturesClient(timeout=15)
+    return OkxSwapClient(timeout=15)
+
+
 def run_scan(
     client: Any = None,
     on_signal: Optional[Callable[[Dict[str, Any]], None]] = None,
 ) -> Dict[str, Any]:
-    client = client or OkxSwapClient()
+    client = client or _build_default_client()
     timeframe = getattr(config, "TIMEFRAME", "15m")
     limit = int(getattr(config, "TOP_PAIRS_LIMIT", 150))
     symbols = client.get_top_symbols(limit=limit)
