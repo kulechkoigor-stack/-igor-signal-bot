@@ -26,7 +26,7 @@ def _get_env_float(name: str, default: float) -> float:
         return default
 
 
-# Telegram (підтримуємо обидва поширені варіанти назв змінних)
+# Telegram
 TELEGRAM_BOT_TOKEN = _get_env_str(
     "BOT_TOKEN", _get_env_str("TELEGRAM_BOT_TOKEN", "")
 )
@@ -38,19 +38,27 @@ TELEGRAM_CHAT_ID = _get_env_str(
 DATA_SOURCE = _get_env_str("DATA_SOURCE", "okx")
 TIMEFRAME = _get_env_str("TIMEFRAME", "15m")
 TOP_PAIRS_LIMIT = _get_env_int("TOP_PAIRS_LIMIT", 150)
-SCAN_INTERVAL_SEC = _get_env_int("SCAN_INTERVAL_SEC", 900)  # 15 хв
+SCAN_INTERVAL_SEC = _get_env_int("SCAN_INTERVAL_SEC", 900)
 
-# Пороги сигналів та ризику
+# Пороги оцінки сигналу та ризику
+MIN_SCORE_NORMAL = _get_env_float("MIN_SCORE_NORMAL", 80.0)
 MIN_SCORE_STANDARD = _get_env_float("MIN_SCORE_STANDARD", 85.0)
-MIN_SCORE_IMPULSE = _get_env_float("MIN_SCORE_IMPULSE", 75.0)
-MIN_RR_RATIO = _get_env_float("MIN_RR_RATIO", 1.5)
+MIN_SCORE_IMPULSE = _get_env_float("MIN_SCORE_IMPULSE", 80.0)
+MIN_RR_RATIO = _get_env_float("MIN_RR_RATIO", 1.2)
 
-# Фільтри об'єму, волатильності (ATR) та моментуму
-MIN_VOLUME_RATIO = _get_env_float("MIN_VOLUME_RATIO", 1.5)
-MIN_ATR_PCT = _get_env_float("MIN_ATR_PCT", 0.3)
-MAX_ATR_PCT = _get_env_float("MAX_ATR_PCT", 8.0)
-MIN_MOMENTUM_PCT = _get_env_float("MIN_MOMENTUM_PCT", 0.5)
+# Множники ATR для стоп-лосу та тейк-профітів
+ATR_SL_MULT = _get_env_float("ATR_SL_MULT", 1.8)
+ATR_TP1_MULT = _get_env_float("ATR_TP1_MULT", 1.5)
+ATR_TP2_MULT = _get_env_float("ATR_TP2_MULT", 2.5)
+ATR_TP3_MULT = _get_env_float("ATR_TP3_MULT", 4.0)
 
-# М'які бонуси SMC (без жорсткого блокування сетапів)
-SMC_SWEEP_BONUS = _get_env_float("SMC_SWEEP_BONUS", 10.0)
-SMC_FVG_BONUS = _get_env_float("SMC_FVG_BONUS", 10.0)
+# Фільтри об'єму, імпульсу, хвостів свічки та RSI
+MIN_VOLUME_RATIO = _get_env_float("MIN_VOLUME_RATIO", 2.3)
+MIN_MOMENTUM_PCT = _get_env_float("MIN_MOMENTUM_PCT", 1.8)
+MAX_WICK_RATIO = _get_env_float("MAX_WICK_RATIO", 0.30)
+MAX_RSI_LONG = _get_env_float("MAX_RSI_LONG", 85.0)
+MIN_RSI_SHORT = _get_env_float("MIN_RSI_SHORT", 25.0)
+
+# Бонуси SMC за ліквідність та структуру
+SMC_SWEEP_BONUS = _get_env_float("SMC_SWEEP_BONUS", 5.0)
+SMC_FVG_BONUS = _get_env_float("SMC_FVG_BONUS", 5.0)
