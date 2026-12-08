@@ -8,9 +8,15 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: signal-bot-main
+  cancel-in-progress: false
+
 jobs:
   run-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -42,5 +48,9 @@ jobs:
           git add open_trades.json || true
           if ! git diff --staged --quiet; then
             git commit -m "chore: update open_trades.json"
-            git push
+            for i in 1 2 3; do
+              git pull --rebase --autostash origin main && git push && break
+              echo "Push attempt $i failed, retrying..."
+              sleep 2
+            done
           fi
