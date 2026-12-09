@@ -11,7 +11,7 @@
     "tp3": 0.004051,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 25,
+    "bars_held": 26,
     "status": "OPEN"
   },
   {
@@ -26,7 +26,7 @@
     "tp3": 0.059584,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 3,
+    "bars_held": 4,
     "status": "OPEN"
   },
   {
@@ -41,7 +41,7 @@
     "tp3": 0.0003741,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 1,
+    "bars_held": 2,
     "status": "OPEN"
   },
   {
@@ -56,7 +56,7 @@
     "tp3": 0.00707,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 1,
+    "bars_held": 2,
     "status": "OPEN"
   },
   {
@@ -71,22 +71,7 @@
     "tp3": 0.00414629,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 1,
-    "status": "OPEN"
-  },
-  {
-    "symbol": "CAP-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "LONG",
-    "signal_type": "PUMP",
-    "entry": 0.08799,
-    "stop_loss": 0.086418,
-    "tp1": 0.0893,
-    "tp2": 0.090174,
-    "tp3": 0.091484,
-    "tp1_hit": true,
-    "tp2_hit": true,
-    "bars_held": 1,
+    "bars_held": 2,
     "status": "OPEN"
   }
 ]
