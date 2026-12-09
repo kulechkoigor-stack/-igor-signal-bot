@@ -11,7 +11,7 @@
     "tp3": 0.004051,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 28,
+    "bars_held": 29,
     "status": "OPEN"
   },
   {
@@ -24,24 +24,9 @@
     "tp1": 0.0617,
     "tp2": 0.060854,
     "tp3": 0.059584,
-    "tp1_hit": false,
+    "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 6,
-    "status": "OPEN"
-  },
-  {
-    "symbol": "BILL-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "LONG",
-    "signal_type": "PUMP",
-    "entry": 0.003978,
-    "stop_loss": 0.00390227,
-    "tp1": 0.00404111,
-    "tp2": 0.00408318,
-    "tp3": 0.00414629,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 4,
+    "bars_held": 7,
     "status": "OPEN"
   },
   {
@@ -54,24 +39,9 @@
     "tp1": 0.00569732,
     "tp2": 0.00563154,
     "tp3": 0.00553286,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 1,
-    "status": "OPEN"
-  },
-  {
-    "symbol": "OL-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "LONG",
-    "signal_type": "PUMP",
-    "entry": 0.001633,
-    "stop_loss": 0.00159289,
-    "tp1": 0.00166643,
-    "tp2": 0.00168871,
-    "tp3": 0.00172214,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 1,
+    "bars_held": 2,
     "status": "OPEN"
   }
 ]
