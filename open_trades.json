@@ -1,20 +1,5 @@
 [
   {
-    "symbol": "AEON-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "SHORT",
-    "signal_type": "DUMP",
-    "entry": 0.01151,
-    "stop_loss": 0.011828,
-    "tp1": 0.011245,
-    "tp2": 0.011069,
-    "tp3": 0.010804,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 14,
-    "status": "OPEN"
-  },
-  {
     "symbol": "CP-USDT-SWAP",
     "timeframe": "15m",
     "side": "SHORT",
@@ -24,9 +9,9 @@
     "tp1": 0.0043535,
     "tp2": 0.0042325,
     "tp3": 0.004051,
-    "tp1_hit": false,
+    "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 9,
+    "bars_held": 10,
     "status": "OPEN"
   }
 ]
