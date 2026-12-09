@@ -53,8 +53,8 @@ ATR_TP2_MULT = _get_env_float("ATR_TP2_MULT", 2.5)
 ATR_TP3_MULT = _get_env_float("ATR_TP3_MULT", 4.0)
 
 # Фільтри "великих грошей", початку руху, хвостів та RSI
-MIN_VOLUME_RATIO = _get_env_float("MIN_VOLUME_RATIO", 2.8)
-MIN_MOMENTUM_PCT = _get_env_float("MIN_MOMENTUM_PCT", 2.0)
+MIN_VOLUME_RATIO = _get_env_float("MIN_VOLUME_RATIO", 1.8)
+MIN_MOMENTUM_PCT = _get_env_float("MIN_MOMENTUM_PCT", 1.2)
 MAX_WICK_RATIO = _get_env_float("MAX_WICK_RATIO", 0.25)
 MAX_RSI_LONG = _get_env_float("MAX_RSI_LONG", 80.0)
 MIN_RSI_SHORT = _get_env_float("MIN_RSI_SHORT", 30.0)
