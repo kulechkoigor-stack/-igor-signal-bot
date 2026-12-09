@@ -11,7 +11,7 @@
     "tp3": 0.004051,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 26,
+    "bars_held": 27,
     "status": "OPEN"
   },
   {
@@ -26,7 +26,7 @@
     "tp3": 0.059584,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 4,
+    "bars_held": 5,
     "status": "OPEN"
   },
   {
@@ -41,22 +41,7 @@
     "tp3": 0.0003741,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 2,
-    "status": "OPEN"
-  },
-  {
-    "symbol": "WLFI-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "SHORT",
-    "signal_type": "DUMP",
-    "entry": 0.00741,
-    "stop_loss": 0.007563,
-    "tp1": 0.0072825,
-    "tp2": 0.0071975,
-    "tp3": 0.00707,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 2,
+    "bars_held": 3,
     "status": "OPEN"
   },
   {
@@ -71,7 +56,37 @@
     "tp3": 0.00414629,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 2,
+    "bars_held": 3,
+    "status": "OPEN"
+  },
+  {
+    "symbol": "CORE-USDT-SWAP",
+    "timeframe": "15m",
+    "side": "SHORT",
+    "signal_type": "DUMP",
+    "entry": 0.005796,
+    "stop_loss": 0.00591441,
+    "tp1": 0.00569732,
+    "tp2": 0.00563154,
+    "tp3": 0.00553286,
+    "tp1_hit": false,
+    "tp2_hit": false,
+    "bars_held": 0,
+    "status": "OPEN"
+  },
+  {
+    "symbol": "OL-USDT-SWAP",
+    "timeframe": "15m",
+    "side": "LONG",
+    "signal_type": "PUMP",
+    "entry": 0.001633,
+    "stop_loss": 0.00159289,
+    "tp1": 0.00166643,
+    "tp2": 0.00168871,
+    "tp3": 0.00172214,
+    "tp1_hit": false,
+    "tp2_hit": false,
+    "bars_held": 0,
     "status": "OPEN"
   }
 ]
