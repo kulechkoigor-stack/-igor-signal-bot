@@ -11,7 +11,7 @@
     "tp3": 0.004051,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 33,
+    "bars_held": 34,
     "status": "OPEN"
   },
   {
@@ -26,7 +26,7 @@
     "tp3": 0.00553286,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 6,
+    "bars_held": 7,
     "status": "OPEN"
   },
   {
@@ -41,7 +41,7 @@
     "tp3": 0.102586,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 1,
+    "bars_held": 2,
     "status": "OPEN"
   }
 ]
