@@ -1,1 +1,17 @@
-[]
+[
+  {
+    "symbol": "SOXL-USDT-SWAP",
+    "timeframe": "15m",
+    "side": "LONG",
+    "signal_type": "PUMP",
+    "entry": 41.3,
+    "stop_loss": 40.3949,
+    "tp1": 42.0543,
+    "tp2": 42.5571,
+    "tp3": 43.3114,
+    "tp1_hit": false,
+    "tp2_hit": false,
+    "bars_held": 0,
+    "status": "OPEN"
+  }
+]
