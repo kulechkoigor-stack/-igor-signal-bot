@@ -1,1 +1,17 @@
-[]
+[
+  {
+    "symbol": "PONS-USDT-SWAP",
+    "timeframe": "15m",
+    "side": "SHORT",
+    "signal_type": "DUMP",
+    "entry": 0.15638,
+    "stop_loss": 0.160262,
+    "tp1": 0.153145,
+    "tp2": 0.150989,
+    "tp3": 0.147754,
+    "tp1_hit": false,
+    "tp2_hit": false,
+    "bars_held": 0,
+    "status": "OPEN"
+  }
+]
