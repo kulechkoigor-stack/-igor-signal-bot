@@ -1,1 +1,17 @@
-[]
+[
+  {
+    "symbol": "NOT-USDT-SWAP",
+    "timeframe": "15m",
+    "side": "SHORT",
+    "signal_type": "DUMP",
+    "entry": 0.0002644,
+    "stop_loss": 0.00027305,
+    "tp1": 0.00025719,
+    "tp2": 0.00025238,
+    "tp3": 0.00024517,
+    "tp1_hit": false,
+    "tp2_hit": false,
+    "bars_held": 0,
+    "status": "OPEN"
+  }
+]
