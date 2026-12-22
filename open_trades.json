@@ -9,24 +9,9 @@
     "tp1": 0.00346368,
     "tp2": 0.00340946,
     "tp3": 0.00332814,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 2,
-    "status": "OPEN"
-  },
-  {
-    "symbol": "XPL-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "LONG",
-    "signal_type": "PUMP",
-    "entry": 0.02313,
-    "stop_loss": 0.022796,
-    "tp1": 0.023409,
-    "tp2": 0.023594,
-    "tp3": 0.023873,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 0,
+    "tp1_hit": true,
+    "tp2_hit": true,
+    "bars_held": 3,
     "status": "OPEN"
   }
 ]
