@@ -11,22 +11,7 @@
     "tp3": 0.00332814,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 10,
-    "status": "OPEN"
-  },
-  {
-    "symbol": "WLFI-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "SHORT",
-    "signal_type": "DUMP",
-    "entry": 0.006653,
-    "stop_loss": 0.0068249,
-    "tp1": 0.00650975,
-    "tp2": 0.00641425,
-    "tp3": 0.006271,
-    "tp1_hit": true,
-    "tp2_hit": false,
-    "bars_held": 4,
+    "bars_held": 11,
     "status": "OPEN"
   },
   {
@@ -39,9 +24,9 @@
     "tp1": 0.024504,
     "tp2": 0.024607,
     "tp3": 0.024761,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 1,
+    "tp1_hit": true,
+    "tp2_hit": true,
+    "bars_held": 2,
     "status": "OPEN"
   }
 ]
