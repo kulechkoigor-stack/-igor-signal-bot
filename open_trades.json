@@ -1,20 +1,5 @@
 [
   {
-    "symbol": "BILL-USDT-SWAP",
-    "timeframe": "15m",
-    "side": "SHORT",
-    "signal_type": "DUMP",
-    "entry": 0.003545,
-    "stop_loss": 0.00364259,
-    "tp1": 0.00346368,
-    "tp2": 0.00340946,
-    "tp3": 0.00332814,
-    "tp1_hit": true,
-    "tp2_hit": true,
-    "bars_held": 25,
-    "status": "OPEN"
-  },
-  {
     "symbol": "AXIS-USDT-SWAP",
     "timeframe": "15m",
     "side": "SHORT",
@@ -26,7 +11,7 @@
     "tp3": 0.065461,
     "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 12,
+    "bars_held": 13,
     "status": "OPEN"
   }
 ]
