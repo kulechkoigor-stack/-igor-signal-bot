@@ -11,7 +11,37 @@
     "tp3": 0.053007,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 12,
+    "bars_held": 13,
+    "status": "OPEN"
+  },
+  {
+    "symbol": "ACU-USDT-SWAP",
+    "timeframe": "15m",
+    "side": "SHORT",
+    "signal_type": "DUMP",
+    "entry": 0.10456,
+    "stop_loss": 0.112713,
+    "tp1": 0.097766,
+    "tp2": 0.093237,
+    "tp3": 0.086443,
+    "tp1_hit": false,
+    "tp2_hit": false,
+    "bars_held": 0,
+    "status": "OPEN"
+  },
+  {
+    "symbol": "CAP-USDT-SWAP",
+    "timeframe": "15m",
+    "side": "LONG",
+    "signal_type": "PUMP",
+    "entry": 0.10106,
+    "stop_loss": 0.099589,
+    "tp1": 0.102286,
+    "tp2": 0.103103,
+    "tp3": 0.104329,
+    "tp1_hit": false,
+    "tp2_hit": false,
+    "bars_held": 0,
     "status": "OPEN"
   }
 ]
