@@ -9,9 +9,9 @@
     "tp1": 0.0095295,
     "tp2": 0.0100105,
     "tp3": 0.010732,
-    "tp1_hit": false,
-    "tp2_hit": false,
-    "bars_held": 0,
+    "tp1_hit": true,
+    "tp2_hit": true,
+    "bars_held": 1,
     "status": "OPEN"
   }
 ]
