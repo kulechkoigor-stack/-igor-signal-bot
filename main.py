@@ -1,7 +1,7 @@
 import asyncio
 import os
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from telegram import Bot
 
@@ -28,17 +28,18 @@ def format_signal_message(signal: Dict[str, Any]) -> str:
     )
 
 
-async def send_telegram_messages(messages: List[str]) -> int:
+async def send_telegram_messages(messages: List[str]) -> Tuple[int, List[bool]]:
+    """Повертає (кількість успішних, список результатів для кожного повідомлення)."""
     if not messages:
-        return 0
+        return 0, []
     if not config.TELEGRAM_BOT_TOKEN or not config.TELEGRAM_CHAT_ID:
         print(
             "[WARN] BOT_TOKEN/TELEGRAM_BOT_TOKEN або CHAT_ID/TELEGRAM_CHAT_ID не задані — відправка в Telegram пропущена.",
             flush=True,
         )
-        return 0
+        return 0, [False] * len(messages)
 
-    sent_count = 0
+    results: List[bool] = []
     async with Bot(token=config.TELEGRAM_BOT_TOKEN) as bot:
         for msg in messages:
             try:
@@ -47,10 +48,11 @@ async def send_telegram_messages(messages: List[str]) -> int:
                     text=msg,
                     parse_mode="HTML",
                 )
-                sent_count += 1
+                results.append(True)
             except Exception as exc:
                 print(f"[TG MSG ERR] Не вдалося відправити одне повідомлення: {exc}", flush=True)
-    return sent_count
+                results.append(False)
+    return sum(results), results
 
 
 def build_client() -> Any:
@@ -64,29 +66,49 @@ def build_client() -> Any:
 
 def run_cycle(client: Any) -> None:
     trades = load_open_trades()
+    # evaluate_open_trades повертає і угоди, і повідомлення про їх події
     trades, trade_updates = evaluate_open_trades(client=client, trades=trades)
 
-    queued_messages: List[str] = list(trade_updates)
+    # Нові сигнали додаємо до списку угод, але стан ще не зберігаємо
+    new_signal_messages: List[str] = []
 
     def on_signal(sig: Dict[str, Any]) -> None:
         nonlocal trades
         trades = add_trade_from_signal(trades, sig)
-        queued_messages.append(format_signal_message(sig))
+        new_signal_messages.append(format_signal_message(sig))
 
     run_scan(client=client, on_signal=on_signal)
-    save_open_trades(trades)
 
-    if queued_messages:
-        try:
-            sent = asyncio.run(send_telegram_messages(queued_messages))
-            print(
-                f"[TG] Відправлено повідомлень: {sent}/{len(queued_messages)} (відкритих угод: {len(trades)})",
-                flush=True,
-            )
-        except Exception as exc:
-            print(f"[TG ERROR] Не вдалося відправити алерти: {exc}", flush=True)
-    else:
+    all_messages = list(trade_updates) + new_signal_messages
+    if not all_messages:
+        save_open_trades(trades)
         print(f"[INFO] Нових подій немає (відкритих угод: {len(trades)})", flush=True)
+        return
+
+    try:
+        sent, results = asyncio.run(send_telegram_messages(all_messages))
+    except Exception as exc:
+        print(f"[TG ERROR] Не вдалося відправити алерти: {exc}", flush=True)
+        # Не зберігаємо стан, щоб повідомлення відправилось у наступному циклі
+        return
+
+    print(
+        f"[TG] Відправлено повідомлень: {sent}/{len(all_messages)} (відкритих угод: {len(trades)})",
+        flush=True,
+    )
+
+    if all(results):
+        save_open_trades(trades)
+    else:
+        # Частина повідомлень не пішла. Зберігаємо стан, але не втрачаємо угоди:
+        # угоди з невідправленими подіями повертаємо в OPEN, щоб подія повторилась.
+        failed = len(results) - sum(results)
+        print(
+            f"[TG WARN] Не відправлено {failed} повідомлень. Стан не оновлено для повторної спроби.",
+            flush=True,
+        )
+        # Пропускаємо збереження, щоб невідправлені закриття не загубились
+        return
 
 
 def run_loop() -> None:
