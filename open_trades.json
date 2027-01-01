@@ -11,9 +11,9 @@
     "tp3": 0.010732,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 8,
+    "bars_held": 9,
     "status": "OPEN",
-    "last_ts": 1798821000000
+    "last_ts": 1798821900000
   },
   {
     "symbol": "PI-USDT-SWAP",
@@ -27,9 +27,9 @@
     "tp3": 0.059046,
     "tp1_hit": true,
     "tp2_hit": false,
-    "bars_held": 5,
+    "bars_held": 6,
     "status": "OPEN",
-    "last_ts": 1798821000000
+    "last_ts": 1798821900000
   },
   {
     "symbol": "SPK-USDT-SWAP",
@@ -43,8 +43,8 @@
     "tp3": 0.015561,
     "tp1_hit": false,
     "tp2_hit": false,
-    "bars_held": 5,
+    "bars_held": 6,
     "status": "OPEN",
-    "last_ts": 1798821000000
+    "last_ts": 1798821900000
   }
 ]
