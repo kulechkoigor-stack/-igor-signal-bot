@@ -11,9 +11,9 @@
     "tp3": 0.010732,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 21,
+    "bars_held": 26,
     "status": "OPEN",
-    "last_ts": 1798832700000
+    "last_ts": 1798837200000
   },
   {
     "symbol": "PI-USDT-SWAP",
@@ -27,8 +27,24 @@
     "tp3": 0.059046,
     "tp1_hit": true,
     "tp2_hit": true,
-    "bars_held": 18,
+    "bars_held": 23,
     "status": "OPEN",
-    "last_ts": 1798832700000
+    "last_ts": 1798837200000
+  },
+  {
+    "symbol": "OL-USDT-SWAP",
+    "timeframe": "15m",
+    "side": "SHORT",
+    "signal_type": "DUMP",
+    "entry": 0.002031,
+    "stop_loss": 0.00208743,
+    "tp1": 0.00194636,
+    "tp2": 0.00188993,
+    "tp3": 0.00180529,
+    "tp1_hit": false,
+    "tp2_hit": false,
+    "bars_held": 0,
+    "last_ts": 0,
+    "status": "OPEN"
   }
 ]
