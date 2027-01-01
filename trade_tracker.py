@@ -1,12 +1,13 @@
 import html
 import json
 import os
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
 STATE_FILE = os.getenv("TRADE_STATE_FILE", "open_trades.json")
 MAX_TRADE_BARS = int(os.getenv("MAX_TRADE_BARS", "96"))  # 96 * 15m = 24 години
+TRACK_KLINES_LIMIT = int(os.getenv("TRACK_KLINES_LIMIT", "100"))
 
 
 def load_open_trades(path: str = STATE_FILE) -> List[Dict[str, Any]]:
@@ -51,6 +52,7 @@ def add_trade_from_signal(trades: List[Dict[str, Any]], signal: Dict[str, Any]) 
             "tp1_hit": False,
             "tp2_hit": False,
             "bars_held": 0,
+            "last_ts": 0,
             "status": "OPEN",
         }
     )
@@ -71,6 +73,69 @@ def _format_update_message(trade: Dict[str, Any], event: str, price: float) -> s
     )
 
 
+def _check_candle(
+    trade: Dict[str, Any],
+    side: str,
+    high: float,
+    low: float,
+    sl: float,
+    tp1: float,
+    tp2: float,
+    tp3: float,
+) -> Tuple[List[str], bool]:
+    """Перевіряє одну свічку. Повертає (повідомлення, чи закрито угоду)."""
+    notes: List[str] = []
+    symbol = str(trade["symbol"])
+
+    if side == "LONG":
+        if low <= sl:
+            print(f"[TRADE EXIT] {symbol} LONG -> SL ({sl})", flush=True)
+            notes.append(_format_update_message(trade, "SL", sl))
+            return notes, True
+        if not trade.get("tp1_hit") and high >= tp1:
+            trade["tp1_hit"] = True
+            print(f"[TRADE HIT] {symbol} LONG -> TP1 ({tp1})", flush=True)
+            notes.append(_format_update_message(trade, "TP1", tp1))
+        if not trade.get("tp2_hit") and high >= tp2:
+            trade["tp2_hit"] = True
+            print(f"[TRADE HIT] {symbol} LONG -> TP2 ({tp2})", flush=True)
+            notes.append(_format_update_message(trade, "TP2", tp2))
+        if high >= tp3:
+            print(f"[TRADE EXIT] {symbol} LONG -> TP3 ({tp3})", flush=True)
+            notes.append(_format_update_message(trade, "TP3", tp3))
+            return notes, True
+    else:
+        if high >= sl:
+            print(f"[TRADE EXIT] {symbol} SHORT -> SL ({sl})", flush=True)
+            notes.append(_format_update_message(trade, "SL", sl))
+            return notes, True
+        if not trade.get("tp1_hit") and low <= tp1:
+            trade["tp1_hit"] = True
+            print(f"[TRADE HIT] {symbol} SHORT -> TP1 ({tp1})", flush=True)
+            notes.append(_format_update_message(trade, "TP1", tp1))
+        if not trade.get("tp2_hit") and low <= tp2:
+            trade["tp2_hit"] = True
+            print(f"[TRADE HIT] {symbol} SHORT -> TP2 ({tp2})", flush=True)
+            notes.append(_format_update_message(trade, "TP2", tp2))
+        if low <= tp3:
+            print(f"[TRADE EXIT] {symbol} SHORT -> TP3 ({tp3})", flush=True)
+            notes.append(_format_update_message(trade, "TP3", tp3))
+            return notes, True
+
+    return notes, False
+
+
+def _find_start_ts(df_closed: pd.DataFrame, entry: float) -> Optional[int]:
+    """Знаходить свічку, close якої дорівнює ціні входу (свічка сигналу)."""
+    if df_closed.empty or entry <= 0:
+        return None
+    tol = abs(entry) * 1e-5
+    matches = df_closed[(df_closed["close"] - entry).abs() <= tol]
+    if matches.empty:
+        return None
+    return int(matches.iloc[-1]["_ts"])
+
+
 def evaluate_open_trades(
     client: Any,
     trades: List[Dict[str, Any]],
@@ -88,76 +153,68 @@ def evaluate_open_trades(
         symbol = str(trade["symbol"])
         tf = str(trade.get("timeframe", "15m"))
         side = str(trade["side"])
+        entry = float(trade["entry"])
         sl = float(trade["stop_loss"])
         tp1 = float(trade["tp1"])
         tp2 = float(trade["tp2"])
         tp3 = float(trade["tp3"])
 
         try:
-            df: pd.DataFrame = client.get_klines(symbol=symbol, timeframe=tf, limit=5)
+            df: pd.DataFrame = client.get_klines(symbol=symbol, timeframe=tf, limit=TRACK_KLINES_LIMIT)
             if df is None or df.empty:
                 remaining.append(trade)
                 continue
 
-            last_row = df.iloc[-1]
-            high = float(last_row["high"])
-            low = float(last_row["low"])
-            close = float(last_row["close"])
+            df = df.copy().reset_index(drop=True)
+            df["_ts"] = pd.to_numeric(df["ts"], errors="coerce").fillna(0).astype("int64")
+            df = df.sort_values("_ts").reset_index(drop=True)
+            last_idx = len(df) - 1  # остання свічка ще не закрита
 
-            trade["bars_held"] = int(trade.get("bars_held", 0)) + 1
+            last_ts = int(trade.get("last_ts") or 0)
+            if last_ts == 0:
+                # Перший прохід: починаємо з свічки входу, щоб не пропустити рух після сигналу
+                closed_df = df.iloc[:-1]
+                start_ts = _find_start_ts(closed_df, entry)
+                if start_ts is None and len(df) >= 2:
+                    start_ts = int(df.iloc[-2]["_ts"])
+                last_ts = start_ts if start_ts is not None else int(df.iloc[-1]["_ts"])
+                trade["last_ts"] = last_ts
+
+            new_rows = df[df["_ts"] > last_ts]
             closed = False
 
-            if side == "LONG":
-                if low <= sl:
-                    print(f"[TRADE EXIT] {symbol} LONG -> SL ({sl})", flush=True)
-                    notifications.append(_format_update_message(trade, "SL", sl))
-                    closed = True
-                else:
-                    if not trade.get("tp1_hit") and high >= tp1:
-                        trade["tp1_hit"] = True
-                        print(f"[TRADE HIT] {symbol} LONG -> TP1 ({tp1})", flush=True)
-                        notifications.append(_format_update_message(trade, "TP1", tp1))
-                    if not trade.get("tp2_hit") and high >= tp2:
-                        trade["tp2_hit"] = True
-                        print(f"[TRADE HIT] {symbol} LONG -> TP2 ({tp2})", flush=True)
-                        notifications.append(_format_update_message(trade, "TP2", tp2))
-                    if high >= tp3:
-                        print(f"[TRADE EXIT] {symbol} LONG -> TP3 ({tp3})", flush=True)
-                        notifications.append(_format_update_message(trade, "TP3", tp3))
-                        closed = True
-            else:
-                if high >= sl:
-                    print(f"[TRADE EXIT] {symbol} SHORT -> SL ({sl})", flush=True)
-                    notifications.append(_format_update_message(trade, "SL", sl))
-                    closed = True
-                else:
-                    if not trade.get("tp1_hit") and low <= tp1:
-                        trade["tp1_hit"] = True
-                        print(f"[TRADE HIT] {symbol} SHORT -> TP1 ({tp1})", flush=True)
-                        notifications.append(_format_update_message(trade, "TP1", tp1))
-                    if not trade.get("tp2_hit") and low <= tp2:
-                        trade["tp2_hit"] = True
-                        print(f"[TRADE HIT] {symbol} SHORT -> TP2 ({tp2})", flush=True)
-                        notifications.append(_format_update_message(trade, "TP2", tp2))
-                    if low <= tp3:
-                        print(f"[TRADE EXIT] {symbol} SHORT -> TP3 ({tp3})", flush=True)
-                        notifications.append(_format_update_message(trade, "TP3", tp3))
-                        closed = True
+            for idx, row in new_rows.iterrows():
+                is_forming = idx == last_idx
+                high = float(row["high"])
+                low = float(row["low"])
+                close = float(row["close"])
 
-            if not closed and trade["bars_held"] >= max_bars:
-                event = (
-                    "TP2_TIMEOUT"
-                    if trade.get("tp2_hit")
-                    else ("TP1_TIMEOUT" if trade.get("tp1_hit") else "TIMEOUT")
-                )
-                print(f"[TRADE EXIT] {symbol} {side} -> {event} ({close})", flush=True)
-                notifications.append(_format_update_message(trade, event, close))
-                closed = True
+                if not is_forming:
+                    trade["bars_held"] = int(trade.get("bars_held", 0)) + 1
 
-            if not closed:
-                remaining.append(trade)
-            else:
+                notes, hit_exit = _check_candle(trade, side, high, low, sl, tp1, tp2, tp3)
+                notifications.extend(notes)
+                if hit_exit:
+                    closed = True
+                    break
+
+                if not is_forming:
+                    trade["last_ts"] = int(row["_ts"])
+                    if trade["bars_held"] >= max_bars:
+                        event = (
+                            "TP2_TIMEOUT"
+                            if trade.get("tp2_hit")
+                            else ("TP1_TIMEOUT" if trade.get("tp1_hit") else "TIMEOUT")
+                        )
+                        print(f"[TRADE EXIT] {symbol} {side} -> {event} ({close})", flush=True)
+                        notifications.append(_format_update_message(trade, event, close))
+                        closed = True
+                        break
+
+            if closed:
                 trade["status"] = "CLOSED"
+            else:
+                remaining.append(trade)
 
         except Exception as exc:
             print(f"[TRACK ERR] {symbol}: {exc}", flush=True)
