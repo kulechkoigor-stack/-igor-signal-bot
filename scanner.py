@@ -212,7 +212,11 @@ def _evaluate_symbol(symbol: str, df_15m: pd.DataFrame, timeframe: str) -> Optio
     if "rsi" not in df.columns:
         df["rsi"] = _compute_rsi(df["close"], period=14)
 
-    latest = df.iloc[-1]
+    # Беремо останню ЗАКРИТУ свічку (передостанню), бо поточна ще змінюється
+    if len(df) < 2:
+        return None
+    latest = df.iloc[-2]
+
     open_val = float(latest.get("open", 0.0))
     high = float(latest.get("high", 0.0))
     low = float(latest.get("low", 0.0))
@@ -257,16 +261,17 @@ def _evaluate_symbol(symbol: str, df_15m: pd.DataFrame, timeframe: str) -> Optio
     if volume_ratio >= 4.0:
         score += 15.0
 
-    lows = df["low"].to_numpy(dtype=float)
-    highs = df["high"].to_numpy(dtype=float)
+    # Масиви без останньої (ще не закритої) свічки: [-1] тепер = latest
+    lows = df["low"].to_numpy(dtype=float)[:-1]
+    highs = df["high"].to_numpy(dtype=float)[:-1]
     smc_tags: List[str] = []
     sweep_bonus = float(getattr(config, "SMC_SWEEP_BONUS", 5.0))
     fvg_bonus = float(getattr(config, "SMC_FVG_BONUS", 5.0))
 
-    if len(lows) >= 12 and side == "LONG" and lows[-2] < np.min(lows[-11:-2]) and close > np.min(lows[-11:-2]):
+    if len(lows) >= 11 and side == "LONG" and lows[-1] < np.min(lows[-10:-1]) and close > np.min(lows[-10:-1]):
         smc_tags.append("SWEEP")
         score += sweep_bonus
-    if len(highs) >= 12 and side == "SHORT" and highs[-2] > np.max(highs[-11:-2]) and close < np.max(highs[-11:-2]):
+    if len(highs) >= 11 and side == "SHORT" and highs[-1] > np.max(highs[-10:-1]) and close < np.max(highs[-10:-1]):
         smc_tags.append("SWEEP")
         score += sweep_bonus
     if len(highs) >= 3 and side == "LONG" and lows[-1] > highs[-3]:
