@@ -1,13 +1,21 @@
+import csv
 import html
 import json
 import os
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 
 STATE_FILE = os.getenv("TRADE_STATE_FILE", "open_trades.json")
+HISTORY_FILE = os.getenv("TRADE_HISTORY_FILE", "trade_history.csv")
 MAX_TRADE_BARS = int(os.getenv("MAX_TRADE_BARS", "96"))  # 96 * 15m = 24 години
 TRACK_KLINES_LIMIT = int(os.getenv("TRACK_KLINES_LIMIT", "100"))
+
+HISTORY_FIELDS = [
+    "time_utc", "symbol", "side", "signal_type", "event",
+    "price", "entry", "stop_loss", "tp1", "tp2", "tp3", "bars_held",
+]
 
 
 def load_open_trades(path: str = STATE_FILE) -> List[Dict[str, Any]]:
@@ -28,6 +36,32 @@ def save_open_trades(trades: List[Dict[str, Any]], path: str = STATE_FILE) -> No
     open_only = [t for t in trades if t.get("status") == "OPEN"]
     with open(path, "w", encoding="utf-8") as f:
         json.dump(open_only, f, ensure_ascii=False, indent=2)
+
+
+def _log_history(trade: Dict[str, Any], event: str, price: float, bars: int) -> None:
+    """Дописує одну подію в CSV-історію. Помилка запису не зупиняє бота."""
+    try:
+        new_file = not os.path.exists(HISTORY_FILE)
+        with open(HISTORY_FILE, "a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=HISTORY_FIELDS)
+            if new_file:
+                writer.writeheader()
+            writer.writerow({
+                "time_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+                "symbol": trade.get("symbol"),
+                "side": trade.get("side"),
+                "signal_type": trade.get("signal_type"),
+                "event": event,
+                "price": price,
+                "entry": trade.get("entry"),
+                "stop_loss": trade.get("stop_loss"),
+                "tp1": trade.get("tp1"),
+                "tp2": trade.get("tp2"),
+                "tp3": trade.get("tp3"),
+                "bars_held": bars,
+            })
+    except Exception as exc:
+        print(f"[HISTORY WARN] Не вдалося записати історію: {exc}", flush=True)
 
 
 def add_trade_from_signal(trades: List[Dict[str, Any]], signal: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -82,44 +116,49 @@ def _check_candle(
     tp1: float,
     tp2: float,
     tp3: float,
+    bars: int,
 ) -> Tuple[List[str], bool]:
-    """Перевіряє одну свічку. Повертає (повідомлення, чи закрито угоду)."""
+    """Перевіряє одну закриту свічку. Повертає (повідомлення, чи закрито угоду)."""
     notes: List[str] = []
     symbol = str(trade["symbol"])
+
+    def add(event: str, price: float) -> None:
+        notes.append(_format_update_message(trade, event, price))
+        _log_history(trade, event, price, bars)
 
     if side == "LONG":
         if low <= sl:
             print(f"[TRADE EXIT] {symbol} LONG -> SL ({sl})", flush=True)
-            notes.append(_format_update_message(trade, "SL", sl))
+            add("SL", sl)
             return notes, True
         if not trade.get("tp1_hit") and high >= tp1:
             trade["tp1_hit"] = True
             print(f"[TRADE HIT] {symbol} LONG -> TP1 ({tp1})", flush=True)
-            notes.append(_format_update_message(trade, "TP1", tp1))
+            add("TP1", tp1)
         if not trade.get("tp2_hit") and high >= tp2:
             trade["tp2_hit"] = True
             print(f"[TRADE HIT] {symbol} LONG -> TP2 ({tp2})", flush=True)
-            notes.append(_format_update_message(trade, "TP2", tp2))
+            add("TP2", tp2)
         if high >= tp3:
             print(f"[TRADE EXIT] {symbol} LONG -> TP3 ({tp3})", flush=True)
-            notes.append(_format_update_message(trade, "TP3", tp3))
+            add("TP3", tp3)
             return notes, True
     else:
         if high >= sl:
             print(f"[TRADE EXIT] {symbol} SHORT -> SL ({sl})", flush=True)
-            notes.append(_format_update_message(trade, "SL", sl))
+            add("SL", sl)
             return notes, True
         if not trade.get("tp1_hit") and low <= tp1:
             trade["tp1_hit"] = True
             print(f"[TRADE HIT] {symbol} SHORT -> TP1 ({tp1})", flush=True)
-            notes.append(_format_update_message(trade, "TP1", tp1))
+            add("TP1", tp1)
         if not trade.get("tp2_hit") and low <= tp2:
             trade["tp2_hit"] = True
             print(f"[TRADE HIT] {symbol} SHORT -> TP2 ({tp2})", flush=True)
-            notes.append(_format_update_message(trade, "TP2", tp2))
+            add("TP2", tp2)
         if low <= tp3:
             print(f"[TRADE EXIT] {symbol} SHORT -> TP3 ({tp3})", flush=True)
-            notes.append(_format_update_message(trade, "TP3", tp3))
+            add("TP3", tp3)
             return notes, True
 
     return notes, False
@@ -172,7 +211,7 @@ def evaluate_open_trades(
 
             last_ts = int(trade.get("last_ts") or 0)
             if last_ts == 0:
-                # Перший прохід: починаємо з свічки входу, щоб не пропустити рух після сигналу
+                # Перший прохід: починаємо з свічки входу
                 closed_df = df.iloc[:-1]
                 start_ts = _find_start_ts(closed_df, entry)
                 if start_ts is None and len(df) >= 2:
@@ -180,36 +219,37 @@ def evaluate_open_trades(
                 last_ts = start_ts if start_ts is not None else int(df.iloc[-1]["_ts"])
                 trade["last_ts"] = last_ts
 
-            new_rows = df[df["_ts"] > last_ts]
+            # Тільки ЗАКРИТІ свічки (формуюча, останній рядок, пропускаємо)
+            new_rows = df[(df["_ts"] > last_ts) & (df.index != last_idx)]
             closed = False
 
-            for idx, row in new_rows.iterrows():
-                is_forming = idx == last_idx
+            for _, row in new_rows.iterrows():
                 high = float(row["high"])
                 low = float(row["low"])
                 close = float(row["close"])
 
-                if not is_forming:
-                    trade["bars_held"] = int(trade.get("bars_held", 0)) + 1
+                trade["bars_held"] = int(trade.get("bars_held", 0)) + 1
+                bars = trade["bars_held"]
 
-                notes, hit_exit = _check_candle(trade, side, high, low, sl, tp1, tp2, tp3)
+                notes, hit_exit = _check_candle(trade, side, high, low, sl, tp1, tp2, tp3, bars)
                 notifications.extend(notes)
+                trade["last_ts"] = int(row["_ts"])
+
                 if hit_exit:
                     closed = True
                     break
 
-                if not is_forming:
-                    trade["last_ts"] = int(row["_ts"])
-                    if trade["bars_held"] >= max_bars:
-                        event = (
-                            "TP2_TIMEOUT"
-                            if trade.get("tp2_hit")
-                            else ("TP1_TIMEOUT" if trade.get("tp1_hit") else "TIMEOUT")
-                        )
-                        print(f"[TRADE EXIT] {symbol} {side} -> {event} ({close})", flush=True)
-                        notifications.append(_format_update_message(trade, event, close))
-                        closed = True
-                        break
+                if bars >= max_bars:
+                    event = (
+                        "TP2_TIMEOUT"
+                        if trade.get("tp2_hit")
+                        else ("TP1_TIMEOUT" if trade.get("tp1_hit") else "TIMEOUT")
+                    )
+                    print(f"[TRADE EXIT] {symbol} {side} -> {event} ({close})", flush=True)
+                    notifications.append(_format_update_message(trade, event, close))
+                    _log_history(trade, event, close, bars)
+                    closed = True
+                    break
 
             if closed:
                 trade["status"] = "CLOSED"
