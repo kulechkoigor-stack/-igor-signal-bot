@@ -47,7 +47,8 @@ MIN_SCORE_IMPULSE = _get_env_float("MIN_SCORE_IMPULSE", 88.0)
 MIN_RR_RATIO = _get_env_float("MIN_RR_RATIO", 1.2)
 
 # Множники ATR для стоп-лосу та тейк-профітів
-ATR_SL_MULT = _get_env_float("ATR_SL_MULT", 1.8)
+# Зміна 1: SL звужено з 1.8 до 1.0, щоб TP1 (1.5) був більшим за ризик
+ATR_SL_MULT = _get_env_float("ATR_SL_MULT", 1.0)
 ATR_TP1_MULT = _get_env_float("ATR_TP1_MULT", 1.5)
 ATR_TP2_MULT = _get_env_float("ATR_TP2_MULT", 2.5)
 ATR_TP3_MULT = _get_env_float("ATR_TP3_MULT", 4.0)
